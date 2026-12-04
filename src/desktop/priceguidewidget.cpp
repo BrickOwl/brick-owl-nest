@@ -87,9 +87,8 @@ private:
 
     static constexpr int s_cond_count = int(BrickLink::Condition::Count);
     static constexpr int s_time_count = int(BrickLink::Time::Count);
-    // Brick Owl has no quantity-weighted average price, so there is no Q.Avg. column
     static constexpr std::array s_prices = { BrickLink::Price::Lowest, BrickLink::Price::Average,
-                                             BrickLink::Price::Highest };
+                                             BrickLink::Price::WAverage, BrickLink::Price::Highest };
     static constexpr int s_price_count = int(s_prices.size());
 
     QString m_str_qty;
@@ -156,7 +155,8 @@ void PriceGuideWidget::languageChange()
     d->m_str_cond[int(BrickLink::Condition::Used)]   = tr("Used");
     d->m_str_price[0] = tr("Min.");
     d->m_str_price[1] = tr("Avg.");
-    d->m_str_price[2] = tr("Max.");
+    d->m_str_price[2] = tr("Qty Avg.");
+    d->m_str_price[3] = tr("Max.");
     d->m_str_htime[int(BrickLink::Time::PastSix)][0] = tr("Last 6");
     d->m_str_htime[int(BrickLink::Time::PastSix)][1] = tr("Months Sales");
     d->m_str_htime[int(BrickLink::Time::Current)][0] = tr("Current");
@@ -744,7 +744,7 @@ bool PriceGuideWidget::event(QEvent *e)
             switch (c->m_price) {
             case BrickLink::Price::Lowest  : pt = tr("Lowest price"); break;
             case BrickLink::Price::Average : pt = tr("Average price (arithmetic mean)"); break;
-            case BrickLink::Price::WAverage: pt = tr("Weighted average price (weighted arithmetic mean)"); break;
+            case BrickLink::Price::WAverage: pt = tr("Average price per item, weighted by quantity"); break;
             case BrickLink::Price::Highest : pt = tr("Highest price"); break;
             default: break;
             }

@@ -56,11 +56,13 @@ public:
         V11, // 2024.1.2
         V12, // 2024.3.1
         V13, // Brick Owl Nest: Brick Owl catalog (BOIDs, Brick Owl colors, image paths)
+        V14, // Brick Owl Nest: quantity-weighted average prices
 
-        // BrickStore's BrickLink databases (V12 and older) cannot be used by Brick Owl Nest
-        OldestStillSupported = V13,
+        // BrickStore's BrickLink databases (V12 and older) cannot be used by Brick Owl Nest, and
+        // the app only reads the catalog version it was built for
+        OldestStillSupported = V14,
 
-        Latest = V13
+        Latest = V14
     };
 
     // The Brick Owl image for an item in a specific color (or the colorless item, if the
@@ -109,8 +111,8 @@ public:
         // [Condition]: only for Time::Current, Brick Owl has no sold quantities
         quint32 quantities[2] = { };
         quint32 lots[2] = { };
-        // [Time][Condition][min, average, max]
-        quint32 milliGbp[2][2][3] = { };
+        // [Time][Condition][min, average, max, quantity-weighted average]
+        quint32 milliGbp[2][2][4] = { };
 
         std::strong_ordering operator<=>(const PriceGuideEntry &other) const
         {

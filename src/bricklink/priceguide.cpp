@@ -189,7 +189,9 @@ void PriceGuideCache::fill(PriceGuide *pg) const
 
     PriceGuide::Data data;
     if (entry) {
-        static constexpr Price prices[3] = { Price::Lowest, Price::Average, Price::Highest };
+        // in the order of Database::PriceGuideEntry::milliGbp
+        static constexpr Price prices[4] = { Price::Lowest, Price::Average, Price::Highest,
+                                             Price::WAverage };
 
         for (int c = 0; c < int(Condition::Count); ++c) {
             const int cur = int(Time::Current);
@@ -197,10 +199,8 @@ void PriceGuideCache::fill(PriceGuide *pg) const
             data.lots[cur][c] = int(std::min(entry->lots[c], quint32(INT_MAX)));
 
             for (int t = 0; t < int(Time::Count); ++t) {
-                for (int p = 0; p < 3; ++p)
+                for (int p = 0; p < 4; ++p)
                     data.gbpPrices[t][c][int(prices[p])] = entry->milliGbp[t][c][p] / 1000.;
-                // Brick Owl has no quantity-weighted average
-                data.gbpPrices[t][c][int(Price::WAverage)] = 0;
             }
         }
     }

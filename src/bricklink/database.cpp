@@ -616,7 +616,7 @@ void Database::readFromData(const QByteArray &data, const QString &sourceName)
                 }
                 break;
             }
-            case ChunkIdAndVersion("BOPG", 1): { // optional: Brick Owl's price guides
+            case ChunkIdAndVersion("BOPG", 2): { // optional: Brick Owl's price guides
                 quint32 count = 0;
                 ds >> count;
                 check();
@@ -628,7 +628,7 @@ void Database::readFromData(const QByteArray &data, const QString &sourceName)
                         ds >> pg.quantities[c] >> pg.lots[c];
                     for (int t = 0; t < 2; ++t) {
                         for (int c = 0; c < 2; ++c) {
-                            for (int p = 0; p < 3; ++p)
+                            for (int p = 0; p < 4; ++p)
                                 ds >> pg.milliGbp[t][c][p];
                         }
                     }

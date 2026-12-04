@@ -25,12 +25,13 @@ SetToPriceGuideDialog::SetToPriceGuideDialog(QWidget *parent)
     
     w_type_price->addItem(tr("Minimum"), int(BrickLink::Price::Lowest));
     w_type_price->addItem(tr("Average"), int(BrickLink::Price::Average));
+    w_type_price->addItem(tr("Quantity average"), int(BrickLink::Price::WAverage));
     w_type_price->addItem(tr("Maximum"), int(BrickLink::Price::Highest));
 
     w_type_time->setCurrentIndex(Config::inst()->value(u"MainWindow/SetToPriceGuideDialog/Time"_qs,
                                                        int(BrickLink::Time::PastSix)).toInt());
 
-    // the setting is the price type, not the index (there is no quantity average anymore)
+    // the setting is the price type, not the index
     int priceIndex = w_type_price->findData(Config::inst()->value(u"MainWindow/SetToPriceGuideDialog/Price"_qs,
                                                                   int(BrickLink::Price::Average)).toInt());
     w_type_price->setCurrentIndex((priceIndex < 0) ? 1 /* Average */ : priceIndex);
