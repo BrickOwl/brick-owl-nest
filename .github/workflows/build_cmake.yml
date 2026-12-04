@@ -1,0 +1,145 @@
+# Copyright (C) 2004-2026 Robert Griebl
+# Copyright (C) 2026 Brick Owl Ltd
+# SPDX-License-Identifier: GPL-3.0-only
+
+# Brick Owl Nest ships for Windows only. This builds the Windows x64 installer and
+# the Microsoft Store package, and only when started by hand (Actions > Windows
+# Build > Run workflow), so that pushes do not use up the repository's Actions
+# minutes. With "Publish a release"
+# ticked, it also publishes the version in VERSION_NUMBER as a GitHub release, which
+# is where the app looks for updates.
+#
+# The original multi-platform BrickStore workflow is in the git history, if the
+# macOS build is needed again.
+
+name: Windows Build
+
+on:
+  workflow_dispatch:
+    inputs:
+      release:
+        description: 'Publish a release (from main only)'
+        type: boolean
+        default: false
+
+env:
+  BUILD_NUMBER: ${{ github.run_number }}
+  QT_VERSION: '6.11.2'
+  QT_MODULES: >-
+      qtshadertools qt5compat qtimageformats qtmultimedia
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: write # to publish releases
+
+jobs:
+  build-windows:
+    name: "Windows x64 Installer"
+    runs-on: windows-2022
+    env:
+      # secrets cannot be used in an if: directly
+      HAS_SENTRY_TOKEN: ${{ secrets.SENTRY_AUTH_TOKEN != '' }}
+
+    steps:
+    - name: Check that a release is published from main
+      if: inputs.release && github.ref != 'refs/heads/main'
+      run: |
+        echo "::error::Releases are published from main only: the app reads the changelog from there."
+        exit 1
+      shell: bash
+
+    - uses: actions/checkout@v6
+      with:
+        fetch-depth: 0
+
+    - uses: ./.github/actions/install-qt
+      with:
+        os: windows
+        version: ${{ env.QT_VERSION }}
+        host: 'windows'
+        arch: 'win64_msvc2022_64'
+        dir: 'msvc2022_64'
+        modules: ${{ env.QT_MODULES }}
+
+    - name: Build the installer
+      env:
+        # where crash reports go: the brick-owl-nest project in Brick Owl's Sentry. A DSN is not
+        # a secret (it is built into the app). A SENTRY_DSN repository variable overrides it.
+        SENTRY_DSN: ${{ vars.SENTRY_DSN || 'https://8a2cb9b055add7b8b3e5f92857ceacb2@o1276285.ingest.us.sentry.io/4512533988442112' }}
+      run: |
+        choco install ninja
+        call "C:/Program Files/Microsoft Visual Studio/2022/Enterprise/VC/Auxiliary/Build/vcvars64.bat"
+        rem imagescale generates the .ico files during the build and is not deployed
+        set PATH=%Qt6_DIR%\bin;%PATH%
+        set SENTRY_ARGS=
+        if defined SENTRY_DSN set SENTRY_ARGS=-DSENTRY=ON "-DSENTRY_DSN=%SENTRY_DSN%"
+        call %Qt6_DIR%\bin\qt-cmake.bat -G Ninja -DCMAKE_BUILD_TYPE=RelWithDebInfo %SENTRY_ARGS% -B build -S .
+        cmake --build build --config RelWithDebInfo --parallel --target installer --verbose
+      shell: cmd
+
+    - name: Upload the installer
+      uses: actions/upload-artifact@v7
+      with:
+        name: Brick-Owl-Nest-Windows-x64
+        path: "build/*.exe"
+
+    # The Microsoft Store package. It is unsigned: the Store signs it on submission.
+    # The package identity comes from Partner Center (Product identity), via the
+    # MSIX_IDENTITY_NAME, MSIX_PUBLISHER and MSIX_PUBLISHER_DISPLAY_NAME repository
+    # variables; without them the
+    # package only works for a local test install. makepri and makeappx are Windows
+    # SDK tools that vcvars puts on PATH, and the image generator needs Qt on PATH.
+    - name: Build the Microsoft Store package
+      env:
+        MSIX_IDENTITY_NAME: ${{ vars.MSIX_IDENTITY_NAME }}
+        MSIX_PUBLISHER: ${{ vars.MSIX_PUBLISHER }}
+        MSIX_PUBLISHER_DISPLAY_NAME: ${{ vars.MSIX_PUBLISHER_DISPLAY_NAME }}
+      run: |
+        call "C:/Program Files/Microsoft Visual Studio/2022/Enterprise/VC/Auxiliary/Build/vcvars64.bat"
+        set PATH=%Qt6_DIR%\bin;%PATH%
+        cmake --build build --target msix-assets || exit /b 1
+        set /p VERSION=<VERSION_NUMBER
+        cmake -DPAYLOAD_DIR=%CD%\build\bin -DASSETS_DIR=%CD%\build\msix\Assets ^
+              -DSOURCE_DIR=%CD% -DOUT_DIR=%CD%\build\msix\x64 ^
+              -DMSIX_ARCH=x64 -DMSIX_VERSION=%VERSION%.0 -DMAKEAPPX=ON ^
+              -P windows\msix\generate-package.cmake
+      shell: cmd
+
+    - name: Upload the Microsoft Store package
+      uses: actions/upload-artifact@v7
+      with:
+        name: Brick-Owl-Nest-Microsoft-Store
+        path: "build/msix/*.msix"
+
+    # The update check in the app looks for an installer named Brick-Owl-Nest-Windows-x64*.exe
+    # in the latest release, and shows the release's CHANGELOG.md entry after updating.
+    - name: Publish the release
+      if: inputs.release
+      env:
+        GH_TOKEN: ${{ github.token }}
+      run: |
+        version=$(tr -d '[:space:]' < VERSION_NUMBER)
+        if ! grep -q "^## \[$version\] - [0-9]\{4\}-[0-9]\{2\}-[0-9]\{2\}$" CHANGELOG.md; then
+          echo "::error::CHANGELOG.md has no '## [$version] - <date>' entry."
+          exit 1
+        fi
+        awk -v h="## [$version]" 'index($0, h) == 1 { on = 1; next } on && /^## / { exit } on' \
+            CHANGELOG.md > release-notes.md
+        installer=$(ls build/*.exe | head -n 1)
+        cp "$installer" "build/Brick-Owl-Nest-Windows-x64-$version.exe"
+        gh release create "v$version" "build/Brick-Owl-Nest-Windows-x64-$version.exe" \
+            --target "$GITHUB_SHA" --title "Brick Owl Nest $version" --notes-file release-notes.md
+      shell: bash
+
+    # Makes crash reports readable: without the .pdb files, stack traces in Sentry show only
+    # addresses. Needs a Sentry auth token as the repository secret SENTRY_AUTH_TOKEN.
+    - name: Upload the debug files to Sentry
+      if: env.HAS_SENTRY_TOKEN == 'true'
+      uses: ./.github/actions/sentry-upload-dif
+      with:
+        os: windows
+        auth-token: ${{ secrets.SENTRY_AUTH_TOKEN }}
+        paths: build/bin %Qt6_DIR%\bin
