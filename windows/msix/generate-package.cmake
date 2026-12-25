@@ -19,9 +19,9 @@
 # With it, the package lands next to the staging directory as
 # BrickOwlNest-<version>-<arch>.msix, which is what the Store submission takes.
 #
-# MSIX_IDENTITY_NAME and MSIX_PUBLISHER have to be the values Partner Center
-# shows under Product identity, or the Store rejects the package. The defaults
-# are only good for a local test install.
+# MSIX_IDENTITY_NAME, MSIX_PUBLISHER and MSIX_PUBLISHER_DISPLAY_NAME default to
+# the values Partner Center shows under Product identity. The Store rejects the
+# package if they differ, so only override them for a different Store product.
 
 cmake_minimum_required(VERSION 3.19.0)
 
@@ -59,14 +59,14 @@ foreach (var IN ITEMS MSIX_IDENTITY_NAME MSIX_PUBLISHER MSIX_PUBLISHER_DISPLAY_N
     endif()
 endforeach()
 if (NOT MSIX_IDENTITY_NAME)
-    set(MSIX_IDENTITY_NAME "BrickOwlLtd.BrickOwlNest")
+    set(MSIX_IDENTITY_NAME "BrickOwl.BrickOwlNest")
 endif()
 if (NOT MSIX_PUBLISHER)
-    set(MSIX_PUBLISHER "CN=Brick Owl Ltd")
+    set(MSIX_PUBLISHER "CN=9DE971F7-2A45-4946-B430-1B8058135744")
 endif()
 message(STATUS "Package identity: ${MSIX_IDENTITY_NAME}, publisher ${MSIX_PUBLISHER}")
 if (NOT MSIX_PUBLISHER_DISPLAY_NAME)
-    set(MSIX_PUBLISHER_DISPLAY_NAME "Brick Owl Ltd")
+    set(MSIX_PUBLISHER_DISPLAY_NAME "Brick Owl")
 endif()
 
 # every language the app ships translations for

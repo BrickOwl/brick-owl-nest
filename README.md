@@ -81,9 +81,9 @@ Start the *Windows Build* workflow with *Publish a release* ticked to publish th
 ### Microsoft Store
 
 The Windows Build workflow also builds the Microsoft Store package (`Brick-Owl-Nest-Microsoft-Store`),
-which is uploaded to Partner Center by hand. It is unsigned: the Store signs it. Set the repository
-variables `MSIX_IDENTITY_NAME`, `MSIX_PUBLISHER` and `MSIX_PUBLISHER_DISPLAY_NAME` to the values
-Partner Center shows under *Product identity*, or the Store rejects the package. Bump
+which is uploaded to Partner Center by hand. It is unsigned: the Store signs it. The package carries
+the values Partner Center shows under *Product identity*, set in `windows/msix/generate-package.cmake`.
+The Store ID is [9PH36S8XLVNV](https://apps.microsoft.com/detail/9PH36S8XLVNV). Bump
 `VERSION_NUMBER` for every submission: the Store needs a higher version each time. Installed from
 the Store, the app gets its updates from the Store and hides its own update check.
 

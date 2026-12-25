@@ -87,10 +87,9 @@ jobs:
         path: "build/*.exe"
 
     # The Microsoft Store package. It is unsigned: the Store signs it on submission.
-    # The package identity comes from Partner Center (Product identity), via the
-    # MSIX_IDENTITY_NAME, MSIX_PUBLISHER and MSIX_PUBLISHER_DISPLAY_NAME repository
-    # variables; without them the
-    # package only works for a local test install. makepri and makeappx are Windows
+    # The package identity from Partner Center (Product identity) is the default in
+    # generate-package.cmake; the MSIX_IDENTITY_NAME, MSIX_PUBLISHER and
+    # MSIX_PUBLISHER_DISPLAY_NAME repository variables override it. makepri and makeappx are Windows
     # SDK tools that vcvars puts on PATH, and the image generator needs Qt on PATH.
     - name: Build the Microsoft Store package
       env:
