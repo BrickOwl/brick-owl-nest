@@ -86,6 +86,7 @@ protected slots:
 private slots:
     void connectView(View *w);
     void transferProgressUpdate(int p, int t);
+    void updateProgressVisibility();
 
     void showSettings(const QString &page = { });
     QCoro::Task<> saveAllDocuments();
@@ -124,6 +125,7 @@ private:
 
     ProgressCircle *m_progress;
     QWidgetAction *m_progressAction;
+    bool m_transfersActive = false;
     QToolBar *m_toolbar;
     QToolBar *m_appUpdateBar = nullptr;
     QFrame *m_appUpdateBanner = nullptr;

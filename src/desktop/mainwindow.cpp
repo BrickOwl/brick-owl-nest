@@ -207,8 +207,14 @@ MainWindow::MainWindow(QWidget *parent)
     languageChange();
 
     connect(OnlineState::inst(), &OnlineState::onlineStateChanged,
-            m_progress, &ProgressCircle::setOnlineState);
+            this, [this](bool online) {
+        if (m_progress) {
+            m_progress->setOnlineState(online);
+            updateProgressVisibility();
+        }
+    });
     m_progress->setOnlineState(OnlineState::inst()->isOnline());
+    updateProgressVisibility();
 
     bool showInputErrors = Config::inst()->showInputErrors();
     ActionManager::inst()->qAction("view_show_input_errors")->setChecked(showInputErrors);
@@ -1339,6 +1345,14 @@ void MainWindow::transferProgressUpdate(int p, int t)
             m_progress->setMaximum(t);
         m_progress->setValue(p);
     }
+    m_transfersActive = (p != t);
+    updateProgressVisibility();
+}
+
+void MainWindow::updateProgressVisibility()
+{
+    // without anything to show, this would just be a second logo next to the website button
+    m_progressAction->setVisible(m_transfersActive || !m_progress->isOnline());
 }
 
 void MainWindow::showSettings(const QString &page)
