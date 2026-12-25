@@ -11,6 +11,7 @@
 #include <QtWidgets/QDialogButtonBox>
 #include <QtWidgets/QHBoxLayout>
 #include <QtWidgets/QLabel>
+#include <QtWidgets/QPushButton>
 
 #include <QCoro/QCoroSignal>
 
@@ -19,8 +20,18 @@
 
 
 struct ForceableProgressDialog : public QProgressDialog {
+    using QProgressDialog::QProgressDialog;
+
     static void publicForceShow(QProgressDialog *pd) {
         (pd->*(&ForceableProgressDialog::forceShow))();
+    }
+
+    std::function<bool()> m_refuseReject; // also called for the Escape key and the close button
+
+    void reject() override
+    {
+        if (!m_refuseReject || !m_refuseReject())
+            QProgressDialog::reject();
     }
 };
 
@@ -133,7 +144,7 @@ public:
     DesktopPDI(const QString &title, const QString &message, QWidget *parent)
         : m_title(title)
         , m_message(message)
-        , m_pd(new QProgressDialog(parent))
+        , m_pd(new ForceableProgressDialog(parent))
     {
         m_pd->setWindowModality(Qt::ApplicationModal);
         m_pd->setWindowTitle(title);
@@ -142,10 +153,28 @@ public:
         m_pd->setAutoClose(false);
         m_pd->setMinimumWidth(m_pd->fontMetrics().averageCharWidth() * 60);
 
+        // the default is to hide the dialog immediately
+        QObject::disconnect(m_pd, SIGNAL(canceled()), m_pd, SLOT(cancel()));
+
+        m_pd->m_refuseReject = [this]() {
+            if (!m_waitAfterCancel || m_isFinished)
+                return false;
+            if (!m_isCancelled) {
+                m_isCancelled = true;
+                m_pd->setLabelText(tr("Cancelling: waiting for the changes that were already sent..."));
+                if (auto *button = m_pd->findChild<QPushButton *>())
+                    button->setEnabled(false);
+                emit cancel();
+            }
+            return true;
+        };
+
         connect(m_pd, &QProgressDialog::canceled,
                 this, [this]() {
             if (m_finishedSuccessfully) {
                 m_pd->accept();
+            } else if (m_waitAfterCancel) {
+                m_pd->reject();
             } else {
                 emit cancel();
                 m_pd->reject();
@@ -179,7 +208,8 @@ public:
 
     void finished(bool success, const QString &message) override
     {
-        if (!message.isEmpty()) {
+        m_isFinished = true;
+        if (!message.isEmpty() && !m_isCancelled) {
             m_pd->setLabelText(Utility::safeRichText(message));
             m_pd->setCancelButtonText(QDialogButtonBox::tr("Ok"));
             m_finishedSuccessfully = success;
@@ -195,7 +225,9 @@ public:
 private:
     QString m_title;
     QString m_message;
-    QProgressDialog *m_pd;
+    ForceableProgressDialog *m_pd;
     bool m_finishedSuccessfully = false;
+    bool m_isFinished = false;
+    bool m_isCancelled = false;
 };
 

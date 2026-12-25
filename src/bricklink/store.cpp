@@ -6,12 +6,17 @@
 #include <QtCore/QJsonDocument>
 #include <QtCore/QJsonObject>
 #include <QtCore/QPointer>
+#include <QtCore/QScopeGuard>
 #include <QtCore/QUrlQuery>
+#include <QtCore/QUuid>
+#include <QCoro/QCoroTimer>
 
 #include "utility/exception.h"
 #include "bricklink/brickowlapi.h"
 #include "bricklink/core.h"
 #include "bricklink/store.h"
+
+using namespace std::chrono_literals;
 
 
 namespace BrickLink {
@@ -367,11 +372,18 @@ std::vector<StoreUpdate::Change> StoreUpdate::changes(const LotList &lots,
     return result;
 }
 
-StoreUpdate::StoreUpdate(std::vector<Change> &&changes, const QString &currencyCode, QObject *parent)
+StoreUpdate::StoreUpdate(std::vector<Change> &&changes, const QString &currencyCode,
+                         const QSet<uint> &knownLotIds, QObject *parent)
     : QObject(parent)
     , m_changes(std::move(changes))
     , m_currencyCode(currencyCode)
-{ }
+    , m_knownLotIds(knownLotIds)
+{
+    for (auto &c : m_changes) {
+        if (c.idempotencyKey.isEmpty())
+            c.idempotencyKey = QUuid::createUuid().toByteArray(QUuid::WithoutBraces);
+    }
+}
 
 void StoreUpdate::start()
 {
@@ -413,6 +425,11 @@ QCoro::Task<> StoreUpdate::run()
         co_await w;
     if (!that)
         co_return;
+    if (!m_createdWithoutId.empty()) {
+        co_await findCreatedLots();
+        if (!that)
+            co_return;
+    }
 
     int failed = 0;
     int notDone = 0;
@@ -442,31 +459,148 @@ QCoro::Task<> StoreUpdate::worker()
     }
 }
 
+// Sends a request until it is certain that Brick Owl carried it out, or refused it.
+// Throws a BrickOwlApiException with maybeDone set, if this could not be found out.
+QCoro::Task<QJsonDocument> StoreUpdate::post(QString endpoint, QUrlQuery arguments, QByteArray idempotencyKey)
+{
+    static constexpr std::chrono::seconds retryDelays[] = { 2s, 5s, 15s };
+
+    bool maybeDone = false;
+    int alreadyDone = 0;
+    for (size_t attempt = 0; ; ++attempt) {
+        std::optional<BrickOwlApiException> error; // co_await is not allowed inside a catch handler
+        try {
+            co_return co_await BrickOwlApi::inst()->post(endpoint, arguments, { }, idempotencyKey);
+        } catch (const BrickOwlApiException &e) {
+            error.emplace(e);
+        }
+
+        if (error->httpStatus() == 409) {
+            // An earlier request with this key was already received, but its answer got lost. Ask
+            // twice: the first one could still be running, and the key is free again if it fails.
+            maybeDone = true;
+            if (++alreadyDone >= 2)
+                co_return error->answer();
+        } else if (error->maybeDone()) {
+            maybeDone = true;
+        } else if (error->httpStatus() == 429) {
+            attempt = std::size(retryDelays); // it already waited long enough
+        } else if (error->httpStatus()) {
+            throw BrickOwlApiException(error->errorString(), error->httpStatus(), maybeDone, { }); // refused
+        }
+
+        // when cancelled, it's still worth it to ask for the result of a request once more
+        if ((attempt >= std::size(retryDelays)) || (m_cancelled && (!maybeDone || attempt)))
+            throw BrickOwlApiException(error->errorString(), error->httpStatus(), maybeDone, { });
+        co_await QCoro::sleepFor(retryDelays[attempt]);
+    }
+}
+
 QCoro::Task<> StoreUpdate::apply(Change &change)
 {
+    const bool isCreate = (change.kind == Change::Create);
     try {
-        if (change.kind == Change::Create) {
-            const QString endpoint = u"inventory/create"_qs;
-            const QJsonDocument json = co_await BrickOwlApi::inst()->post(endpoint, change.arguments);
+        const QString endpoint = isCreate ? u"inventory/create"_qs : u"inventory/update"_qs;
+        const QJsonDocument json = co_await post(endpoint, change.arguments, change.idempotencyKey);
+        if (isCreate) {
             change.newLotId = json.object().value(u"lot_id").toVariant().toUInt();
-            if (!change.newLotId)
-                throw Exception(tr("Brick Owl did not return a lot id for the new lot."));
-
-            if (!change.extraArguments.isEmpty()) {
-                QUrlQuery args = change.extraArguments;
-                args.addQueryItem(u"lot_id"_qs, QString::number(change.newLotId));
-                const QString updateEndpoint = u"inventory/update"_qs;
-                co_await BrickOwlApi::inst()->post(updateEndpoint, args);
-            }
+            if (change.newLotId)
+                co_await applyExtra(change);
+            else
+                m_createdWithoutId.push_back(size_t(&change - m_changes.data()));
         } else {
+            change.uploaded = *change.lot;
+            change.done = true;
+        }
+    } catch (const BrickOwlApiException &e) {
+        change.error = e.errorString();
+        // all the other fields are absolute values, so these can be uploaded again at any time
+        change.unknown = e.maybeDone()
+                && (isCreate || change.arguments.hasQueryItem(u"relative_quantity"_qs));
+        if (change.unknown)
+            change.error = tr("the connection failed, so it is not known if this change was made (%1)").arg(change.error);
+    } catch (const Exception &e) {
+        change.error = e.errorString();
+    }
+}
+
+// sets the fields of a newly created lot that inventory/create doesn't support
+QCoro::Task<> StoreUpdate::applyExtra(Change &change)
+{
+    Lot uploaded = *change.lot;
+    uploaded.setLotId(change.newLotId);
+
+    try {
+        if (!change.extraArguments.isEmpty()) {
+            QUrlQuery args = change.extraArguments;
+            args.addQueryItem(u"lot_id"_qs, QString::number(change.newLotId));
             const QString endpoint = u"inventory/update"_qs;
-            co_await BrickOwlApi::inst()->post(endpoint, change.arguments);
+            const QByteArray key = QUuid::createUuid().toByteArray(QUuid::WithoutBraces);
+            co_await post(endpoint, args, key);
         }
         change.done = true;
     } catch (const Exception &e) {
-        // a created lot is still created, even if the extra fields failed
-        change.done = (change.newLotId != 0);
-        change.error = e.errorString();
+        // the lot exists, but without these fields: they are uploaded as changes the next time
+        change.error = tr("the new lot was created, but not all of its details were saved: %1").arg(e.errorString());
+        uploaded.setSale(0);
+        uploaded.setBulkQuantity(1);
+        uploaded.setCost(0);
+        uploaded.setComments({ });
+        uploaded.setRemarks({ });
+        uploaded.setStockroom(Stockroom::None);
+        for (int i = 0; i < 3; ++i) {
+            uploaded.setTierQuantity(i, 0);
+            uploaded.setTierPrice(i, 0);
+        }
+    }
+    change.uploaded = uploaded;
+}
+
+// These lots were created, but the answers with their lot ids got lost: look them up in the store
+QCoro::Task<> StoreUpdate::findCreatedLots()
+{
+    QString error;
+    LotList storeLots;
+    const auto cleanup = qScopeGuard([&storeLots]() { qDeleteAll(storeLots); });
+    try {
+        QUrlQuery query;
+        query.addQueryItem(u"active_only"_qs, u"0"_qs);
+        const QString endpoint = u"inventory/list"_qs;
+        const QJsonDocument json = co_await BrickOwlApi::inst()->get(endpoint, query);
+        const QJsonArray array = json.array();
+        for (const QJsonValue &v : array)
+            storeLots << Store::lotFromJson(v.toObject());
+    } catch (const Exception &e) {
+        error = e.errorString();
+    }
+
+    QSet<uint> usedIds = m_knownLotIds;
+    for (const auto &c : m_changes)
+        usedIds.insert(c.newLotId);
+
+    for (const size_t index : m_createdWithoutId) {
+        Change &change = m_changes[index];
+        const Lot *lot = change.lot;
+        QVector<uint> found;
+        for (const Lot *sl : std::as_const(storeLots)) {
+            if (!usedIds.contains(sl->lotId()) && (sl->item() == lot->item())
+                    && ((sl->color() == lot->color()) || !lot->itemType()->hasColors())
+                    && (sl->condition() == lot->condition()) && (sl->subCondition() == lot->subCondition())
+                    && (sl->quantity() == lot->quantity())
+                    && (priceString(sl->price()) == priceString(lot->price()))) {
+                found << sl->lotId();
+            }
+        }
+        if (found.size() == 1) { // only if there is no doubt
+            change.newLotId = found.constFirst();
+            usedIds.insert(change.newLotId);
+            co_await applyExtra(change);
+        } else {
+            change.unknown = true;
+            change.error = tr("the new lot was created, but its lot id is not known: please import your store again");
+            if (!error.isEmpty())
+                change.error = change.error + u" (" + error + u')';
+        }
     }
 }
 

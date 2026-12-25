@@ -26,9 +26,15 @@ public:
     virtual void progress(int, int) = 0;
     virtual void finished(bool, const QString &) = 0;
 
+    // Cancel only asks to stop: the dialog stays open until finished() is called
+    void setWaitAfterCancel(bool wait) { m_waitAfterCancel = wait; }
+
 signals:
     void cancel();
     void start();
+
+protected:
+    bool m_waitAfterCancel = false;
 };
 
 
@@ -152,9 +158,11 @@ public:
     }
 
     static QCoro::Task<bool> progressDialog(QString title, QString message,
-                                            auto context, auto progress, auto finished, auto start, auto cancel) {
+                                            auto context, auto progress, auto finished, auto start, auto cancel,
+                                            bool waitAfterCancel = false) {
 
         std::unique_ptr<UIHelpers_ProgressDialogInterface> pd(inst()->createProgressDialog(title, message));
+        pd->setWaitAfterCancel(waitAfterCancel);
 
         QObject::connect(context, progress, pd.get(), &UIHelpers_ProgressDialogInterface::progress);
         QObject::connect(context, finished, pd.get(), &UIHelpers_ProgressDialogInterface::finished);

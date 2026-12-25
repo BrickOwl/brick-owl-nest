@@ -5,9 +5,12 @@
 
 #include <QtCore/QObject>
 #include <QtCore/QDateTime>
+#include <QtCore/QJsonDocument>
+#include <QtCore/QSet>
 #include <QtCore/QStringList>
 #include <QtCore/QUrlQuery>
 #include <functional>
+#include <optional>
 #include <vector>
 #include <QtQml/qqmlregistration.h>
 #include <QCoro/QCoroTask>
@@ -95,9 +98,19 @@ public:
         QUrlQuery extraArguments; // for a newly created lot: everything inventory/create can't set
         QStringList fields;    // the names of the changed fields, for the summary
 
-        bool done = false;
+        // Brick Owl carries out only one request per key: sending a change again with the same key
+        // is safe, but only if the arguments are the same as well
+        QByteArray idempotencyKey;
+
+        // the results
+        bool done = false;     // completely
         uint newLotId = 0;
         QString error;
+        // The connection failed, and we don't know if the store was changed or not. Only set if
+        // it would be wrong to simply upload the change again with another key.
+        bool unknown = false;
+        // what the store has now: only set if something was changed there
+        std::optional<Lot> uploaded;
     };
 
     // Returns the changes for the given lots. Lots that cannot be uploaded are listed in problems.
@@ -105,11 +118,15 @@ public:
                                        const std::function<const Lot *(const Lot *)> &differenceBaseLot,
                                        QStringList *problems);
 
-    StoreUpdate(std::vector<Change> &&changes, const QString &currencyCode, QObject *parent = nullptr);
+    // knownLotIds are the lot ids that already belong to a lot in the document
+    StoreUpdate(std::vector<Change> &&changes, const QString &currencyCode,
+                const QSet<uint> &knownLotIds = { }, QObject *parent = nullptr);
 
     const std::vector<Change> &results() const { return m_changes; }
 
     void start();
+    // Nothing new is sent after this, but the requests that are already running still finish: do
+    // not delete this object or use the results before the finished signal
     void cancel();
 
 signals:
@@ -120,9 +137,14 @@ private:
     QCoro::Task<> run();
     QCoro::Task<> worker();
     QCoro::Task<> apply(Change &change);
+    QCoro::Task<> applyExtra(Change &change);
+    QCoro::Task<> findCreatedLots();
+    QCoro::Task<QJsonDocument> post(QString endpoint, QUrlQuery arguments, QByteArray idempotencyKey);
 
     std::vector<Change> m_changes;
     QString m_currencyCode;
+    QSet<uint> m_knownLotIds;
+    std::vector<size_t> m_createdWithoutId; // indexes into m_changes
     size_t m_next = 0;
     int m_done = 0;
     bool m_cancelled = false;

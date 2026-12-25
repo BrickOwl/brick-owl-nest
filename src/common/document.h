@@ -17,6 +17,7 @@
 #include "bricklink/global.h"
 #include "bricklink/lot.h"
 #include "bricklink/order.h"
+#include "bricklink/store.h"
 #include "common/actionmanager.h"
 #include "common/documentmodel.h"
 
@@ -323,6 +324,15 @@ private:
         BrickLink::NoPriceGuideOption noPgOption;
     };
     std::unique_ptr<SetToPriceGuideData> m_setToPG;
+
+    // Changes that were sent to the Brick Owl store without getting an answer. These can only be
+    // sent again with the same idempotency key, and Brick Owl only remembers the keys for a day.
+    struct UnknownUpload
+    {
+        BrickLink::StoreUpdate::Change change;
+        QDateTime firstTry;
+    };
+    QHash<const Lot *, UnknownUpload> m_unknownUploads;
 
     QVector<ColumnData>   m_columnData;
 

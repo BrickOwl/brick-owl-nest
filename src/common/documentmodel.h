@@ -223,6 +223,9 @@ public:
     QString filterToolTip() const;
 
     void resetDifferenceMode(const LotList &lotList);
+    // Sets new base values after an upload. This cannot be undone and it also clears the undo
+    // history: going back would show changes that are already in the store as not uploaded.
+    void setUploadedDifferenceBase(const QHash<const Lot *, Lot> &uploaded);
 
 public slots:
     void pictureUpdated(const BrickLink::PictureRef &pic);

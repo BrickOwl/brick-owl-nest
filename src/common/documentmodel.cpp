@@ -1517,6 +1517,16 @@ void DocumentModel::resetDifferenceMode(const LotList &lotList)
     m_undo->push(new ResetDifferenceModeCmd(this, lotList.isEmpty() ? lots() : lotList));
 }
 
+void DocumentModel::setUploadedDifferenceBase(const QHash<const Lot *, Lot> &uploaded)
+{
+    auto base = m_differenceBase;
+    base.insert(uploaded);
+    resetDifferenceModeDirect(base);
+
+    m_undo->clear();
+    m_undo->resetClean(); // the document still needs to be saved
+}
+
 void DocumentModel::resetDifferenceModeDirect(QHash<const Lot *, Lot> &differenceBase)
 {
     std::swap(m_differenceBase, differenceBase);

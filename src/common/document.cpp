@@ -1516,12 +1516,37 @@ QCoro::Task<> Document::updateBrickOwlStore()
         return model()->differenceBaseLot(lot);
     }, &problems);
 
+    // Changes that were sent before, but without getting an answer, may already be in the store
+    for (auto it = m_unknownUploads.begin(); it != m_unknownUploads.end(); ) {
+        const Lot *lot = it.key();
+        if (!model()->lots().contains(lot)) {
+            it = m_unknownUploads.erase(it);
+            continue;
+        }
+        if (lots.contains(lot)) {
+            const auto &unknown = it->change;
+            auto cit = std::find_if(changes.begin(), changes.end(), [lot](const auto &c) { return c.lot == lot; });
+            const bool found = (cit != changes.end());
+
+            if (found && (cit->kind == unknown.kind) && (cit->arguments == unknown.arguments)
+                    && (it->firstTry.secsTo(QDateTime::currentDateTime()) < (23 * 60 * 60))) {
+                cit->idempotencyKey = unknown.idempotencyKey;
+            } else {
+                if (found)
+                    changes.erase(cit);
+                problems << (QString::fromLatin1(lot->itemId()) + u": "
+                             + tr("it is not known if the last upload of this lot worked: please import your store again"));
+            }
+        }
+        ++it;
+    }
+
     int creates = 0;
     int updates = 0;
     for (const auto &c : changes)
         ++((c.kind == BrickLink::StoreUpdate::Change::Create) ? creates : updates);
 
-    auto listHtml = [](const QStringList &list, int max = 10) {
+    auto listHtml = [](const QStringList &list, int max = 10) -> QString {
         QStringList shown = list.mid(0, max);
         if (list.size() > max)
             shown << tr("... and %n more", nullptr, int(list.size() - max));
@@ -1549,21 +1574,30 @@ QCoro::Task<> Document::updateBrickOwlStore()
     if ((co_await UIHelpers::question(s) != UIHelpers::Yes) || !that)
         co_return;
 
-    BrickLink::StoreUpdate update(std::move(changes), model()->currencyCode());
+    QSet<uint> knownLotIds;
+    for (const Lot *lot : model()->lots()) {
+        if (lot->lotId())
+            knownLotIds.insert(lot->lotId());
+    }
+
+    BrickLink::StoreUpdate update(std::move(changes), model()->currencyCode(), knownLotIds);
     bool success = co_await UIHelpers::progressDialog(tr("Update Brick Owl Store"),
                                                       tr("Updating your Brick Owl store"),
                                                       &update,
                                                       &BrickLink::StoreUpdate::progress,
                                                       &BrickLink::StoreUpdate::finished,
                                                       &BrickLink::StoreUpdate::start,
-                                                      &BrickLink::StoreUpdate::cancel);
+                                                      &BrickLink::StoreUpdate::cancel,
+                                                      true /* wait after cancel */);
     if (!that)
         co_return;
 
-    // apply the results: new lots get their lot id, and everything that was uploaded is the
-    // new base for the difference mode
+    // apply the results: new lots get their lot id, and everything that is in the store now is
+    // the new base for the difference mode
     std::vector<std::pair<Lot *, Lot>> lotIdChanges;
-    LotList uploaded;
+    QHash<const Lot *, Lot> uploaded;
+    int doneCount = 0;
+    bool hasUnknown = false;
     QStringList errors;
     for (const auto &c : update.results()) {
         if (c.newLotId) {
@@ -1571,8 +1605,18 @@ QCoro::Task<> Document::updateBrickOwlStore()
             newLot.setLotId(c.newLotId);
             lotIdChanges.emplace_back(c.lot, newLot);
         }
-        if (c.done && c.error.isEmpty())
-            uploaded << c.lot;
+        if (c.uploaded)
+            uploaded.insert(c.lot, *c.uploaded);
+        if (c.done)
+            ++doneCount;
+        if (c.unknown) {
+            hasUnknown = true;
+            auto it = m_unknownUploads.find(c.lot);
+            if ((it == m_unknownUploads.end()) || (it->change.idempotencyKey != c.idempotencyKey))
+                m_unknownUploads.insert(c.lot, { c, QDateTime::currentDateTime() });
+        } else if (c.uploaded || !c.error.isEmpty()) {
+            m_unknownUploads.remove(c.lot);
+        }
         if (!c.error.isEmpty()) {
             QString name = QString::fromLatin1(c.lot->itemId());
             if (c.lot->color() && c.lot->color()->id())
@@ -1580,20 +1624,37 @@ QCoro::Task<> Document::updateBrickOwlStore()
             errors << (name + u": " + c.error.toHtmlEscaped());
         }
     }
-    if (!lotIdChanges.empty() || !uploaded.isEmpty()) {
-        model()->beginMacro();
+    QString saveError;
+    if (!uploaded.isEmpty()) {
         if (!lotIdChanges.empty())
             model()->changeLots(lotIdChanges);
-        if (!uploaded.isEmpty())
-            model()->resetDifferenceMode(uploaded);
-        model()->endMacro(tr("Updated the Brick Owl store"));
+        model()->setUploadedDifferenceBase(uploaded);
+
+        // the file on disk still has these changes as not uploaded: they must not be sent again,
+        // if it is opened the next time
+        m_autosaveClean = false;
+        if (filePath().endsWith(u".nest", Qt::CaseInsensitive)) {
+            try {
+                saveToFile(filePath());
+            } catch (const Exception &e) {
+                saveError = e.errorString();
+            }
+        }
+        autosave(); // does nothing, if it was saved already
     }
 
-    const int doneCount = int(uploaded.size());
     QString result = tr("%n change(s) were uploaded to your Brick Owl store.", nullptr, doneCount);
     if (!errors.isEmpty())
         result = result + u"<br><br>" + tr("These changes failed:") + listHtml(errors);
-    if (success && errors.isEmpty())
+    if (hasUnknown) {
+        result = result + u"<br><br>" + tr("Please upload again before you close this document: "
+                                           "Brick Owl Nest then checks which of these changes were already made, and nothing is added twice.");
+    }
+    if (!saveError.isEmpty()) {
+        result = result + u"<br><br>" + tr("The document could not be saved. Please save it now, or the uploaded changes will be uploaded again the next time you open it:")
+                 + u' ' + saveError;
+    }
+    if (success && errors.isEmpty() && saveError.isEmpty())
         UIHelpers::toast(result);
     else
         co_await UIHelpers::warning(result);
@@ -1717,7 +1778,8 @@ QCoro::Task<> Document::exportToBrickOwlWishlist()
                                                       &BrickLink::WishlistUpload::progress,
                                                       &BrickLink::WishlistUpload::finished,
                                                       &BrickLink::WishlistUpload::start,
-                                                      &BrickLink::WishlistUpload::cancel);
+                                                      &BrickLink::WishlistUpload::cancel,
+                                                      true /* wait after cancel */);
     QString result = tr("%n lot(s) were added to your Brick Owl wishlist %1.", nullptr, upload.addedCount())
                          .arg(wishlistName);
     const QStringList errors = upload.errors();

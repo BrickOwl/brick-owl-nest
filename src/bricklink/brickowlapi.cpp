@@ -85,13 +85,15 @@ QCoro::Task<QJsonDocument> BrickOwlApi::get(QString endpoint, QUrlQuery query, Q
     co_return co_await request(false, std::move(endpoint), std::move(query), std::move(apiKey));
 }
 
-QCoro::Task<QJsonDocument> BrickOwlApi::post(QString endpoint, QUrlQuery arguments, QString apiKey)
+QCoro::Task<QJsonDocument> BrickOwlApi::post(QString endpoint, QUrlQuery arguments, QString apiKey,
+                                             QByteArray idempotencyKey)
 {
-    co_return co_await request(true, std::move(endpoint), std::move(arguments), std::move(apiKey));
+    co_return co_await request(true, std::move(endpoint), std::move(arguments), std::move(apiKey),
+                               std::move(idempotencyKey));
 }
 
 QCoro::Task<QJsonDocument> BrickOwlApi::request(bool isPost, QString endpoint, QUrlQuery query,
-                                                QString apiKey)
+                                                QString apiKey, QByteArray idempotencyKey)
 {
     if (apiKey.isEmpty())
         apiKey = m_apiKey;
@@ -106,6 +108,8 @@ QCoro::Task<QJsonDocument> BrickOwlApi::request(bool isPost, QString endpoint, Q
     // the Brick Owl API terms require a User-Agent that is unique to the tool
     req.setHeader(QNetworkRequest::UserAgentHeader, Transfer::defaultUserAgent());
     req.setRawHeader("Authorization", "Bearer " + apiKey.toUtf8());
+    if (!idempotencyKey.isEmpty())
+        req.setRawHeader("Idempotency-Key", idempotencyKey);
     req.setTransferTimeout(int(std::chrono::milliseconds(60s).count()));
 
     // On HTTP 429 the request was refused, not carried out, so it is safe to send it again,
@@ -137,8 +141,9 @@ QCoro::Task<QJsonDocument> BrickOwlApi::request(bool isPost, QString endpoint, Q
             const int retryAfter = reply->rawHeader("Retry-After").trimmed().toInt(&hasRetryAfter);
             if (hasRetryAfter && (retryAfter > 60)) {
                 const int hours = (retryAfter + 3599) / 3600;
-                throw Exception(tr("Brick Owl's daily limit for the API request %1 is used up. "
-                                   "Please try again in %n hour(s).", nullptr, hours).arg(endpoint));
+                throw BrickOwlApiException(tr("Brick Owl's daily limit for the API request %1 is used up. "
+                                              "Please try again in %n hour(s).", nullptr, hours).arg(endpoint),
+                                           status, false, { });
             }
             if (hasRetryAfter && (attempt < std::size(retryDelays))) {
                 qInfo().noquote() << "Brick Owl API rate limit reached for" << endpoint
@@ -152,9 +157,10 @@ QCoro::Task<QJsonDocument> BrickOwlApi::request(bool isPost, QString endpoint, Q
                 co_await QCoro::sleepFor(retryDelays[attempt]);
                 continue;
             }
-            throw Exception(tr("Brick Owl refused the API request %1 because of its rate limit, "
-                               "even after waiting. If this keeps happening, today's quota for "
-                               "this request may be used up: it is reset once a day.").arg(endpoint));
+            throw BrickOwlApiException(tr("Brick Owl refused the API request %1 because of its rate limit, "
+                                          "even after waiting. If this keeps happening, today's quota for "
+                                          "this request may be used up: it is reset once a day.").arg(endpoint),
+                                       status, false, { });
         }
 
         const QByteArray data = reply->readAll();
@@ -181,10 +187,18 @@ QCoro::Task<QJsonDocument> BrickOwlApi::request(bool isPost, QString endpoint, Q
             }
             if (msg.isEmpty())
                 msg = reply->errorString();
-            throw Exception(tr("Brick Owl API request %1 failed: %2").arg(endpoint, msg));
+
+            // refused requests (4xx) or failed connections never changed anything
+            const bool maybeDone = ((status < 400) || (status >= 500))
+                    && (reply->error() != QNetworkReply::ConnectionRefusedError)
+                    && (reply->error() != QNetworkReply::HostNotFoundError)
+                    && (reply->error() != QNetworkReply::SslHandshakeFailedError);
+            throw BrickOwlApiException(tr("Brick Owl API request %1 failed: %2").arg(endpoint, msg),
+                                       status, maybeDone, json);
         }
         if (err.error != QJsonParseError::NoError)
-            throw Exception(tr("Brick Owl API request %1 returned invalid data: %2").arg(endpoint, err.errorString()));
+            throw BrickOwlApiException(tr("Brick Owl API request %1 returned invalid data: %2").arg(endpoint, err.errorString()),
+                                       status, true, { });
 
         co_return json;
     }
