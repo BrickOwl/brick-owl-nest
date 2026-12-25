@@ -266,7 +266,13 @@ AddItemDialog::AddItemDialog(QWidget *parent)
 
     connect(w_price_guide, &PriceGuideWidget::priceDoubleClicked,
             this, [this](double p) {
-        p *= Currency::inst()->rate(m_currency_code);
+        const double rate = Currency::inst()->rate(m_currency_code);
+        if (qFuzzyIsNull(rate)) {
+            UIHelpers::warning(tr("No exchange rate is available for this document's currency (%1).")
+                                   .arg(CMB_BOLD(m_currency_code)));
+            return;
+        }
+        p *= rate;
         w_ui_additem->w_price->setValue(p);
         checkAddPossible();
     });

@@ -1261,9 +1261,9 @@ LotList Orders::loadOrderLots(const Order *order) const
                         - o.value(u"refunded_quantity").toVariant().toInt();
         o[u"qty"] = qty;
         Lot *lot = Store::lotFromJson(o);
-        // the lot id of an order you placed belongs to the seller's store
-        if (order->type() == OrderType::Placed)
-            lot->setLotId(0);
+        // The lines of an order are not the lots of your store: with the lot id, changing a
+        // quantity in the order's document would change the quantity in your store
+        lot->setLotId(0);
         lot->setReserved({ });
         lots.append(lot);
     }

@@ -20,7 +20,10 @@
 #include <QFile>
 #include <QFileInfo>
 #include <QLocale>
+#include <QRegularExpression>
 
+#include "common/config.h"
+#include "common/currency.h"
 #include "utility/csvtokenizer.h"
 #include "utility/utility.h"
 #include "csvimportdialog.h"
@@ -159,9 +162,17 @@ CsvImportDialog::CsvImportDialog(const QString &fileName, QWidget *parent)
     sepLayout->addStretch(1);
 
     m_numberFormat = new QComboBox(this);
-    m_numberFormat->addItem(tr("System"), QVariant::fromValue(QLocale::system()));
+    m_numberFormat->addItem(tr("Automatic"), QVariant());
     m_numberFormat->addItem(tr("1,234.56 (point)"), QVariant::fromValue(QLocale::c()));
     m_numberFormat->addItem(tr("1.234,56 (comma)"), QVariant::fromValue(QLocale(QLocale::German)));
+
+    m_currency = new QComboBox(this);
+    const QString defaultCurrency = Config::inst()->defaultCurrencyCode();
+    QStringList currencies = Currency::inst()->currencyCodes();
+    currencies.removeAll(defaultCurrency);
+    if (!defaultCurrency.isEmpty())
+        currencies.prepend(defaultCurrency);
+    m_currency->addItems(currencies);
 
     m_firstRowHeader = new QCheckBox(tr("First row contains column names"), this);
     m_firstRowHeader->setChecked(true);
@@ -170,6 +181,7 @@ CsvImportDialog::CsvImportDialog(const QString &fileName, QWidget *parent)
     form->addRow(tr("Character set:"), m_encoding);
     form->addRow(tr("Separator:"), sepWidget);
     form->addRow(tr("Number format:"), m_numberFormat);
+    form->addRow(tr("Currency:"), m_currency);
     form->addRow(QString(), m_firstRowHeader);
 
     auto *optionsGroup = new QGroupBox(tr("Import options"), this);
@@ -237,7 +249,10 @@ std::optional<QStringConverter::Encoding> CsvImportDialog::encoding() const
 CsvImport::Options CsvImportDialog::options() const
 {
     CsvImport::Options opt;
-    opt.locale = m_numberFormat->currentData().value<QLocale>();
+    const QVariant locale = m_numberFormat->currentData();
+    opt.detectDecimalPoint = !locale.isValid();
+    opt.locale = locale.isValid() ? locale.value<QLocale>() : QLocale::system();
+    opt.currencyCode = m_currency->currentText();
     opt.firstRowIsHeader = m_firstRowHeader->isChecked();
     return opt;
 }
@@ -250,8 +265,10 @@ void CsvImportDialog::reparse(bool guess)
     const CsvTokenizer::ParseResult tokens = CsvTokenizer::tokenize(text, delimiter(), quote(), 20);
 
     m_model->setRows(tokens.rows);
-    if (guess && m_firstRowHeader->isChecked() && !tokens.rows.isEmpty())
+    if (guess && m_firstRowHeader->isChecked() && !tokens.rows.isEmpty()) {
         m_model->setMapping(guessMapping(tokens.rows.first()));
+        guessCurrency(tokens.rows.first());
+    }
 
     m_preview->resizeColumnsToContents();
     updateOkState();
@@ -269,6 +286,30 @@ void CsvImportDialog::pickField(int column)
     if (QAction *chosen = menu.exec(pos)) {
         m_model->setFieldForColumn(column, CsvImport::Field(chosen->data().toInt()));
         updateOkState();
+    }
+}
+
+void CsvImportDialog::guessCurrency(const QStringList &headerRow)
+{
+    // our own export writes "Price (GBP)"
+    static const QRegularExpression re(u"\\b([A-Z]{3})\\b"_qs);
+    const auto mapping = guessMapping(headerRow);
+    for (qsizetype i = 0; i < headerRow.size(); ++i) {
+        if ((mapping.at(i) != CsvImport::Field::Price) && (mapping.at(i) != CsvImport::Field::Cost))
+            continue;
+        for (auto it = re.globalMatch(headerRow.at(i)); it.hasNext(); ) {
+            const QString code = it.next().captured(1);
+            int index = m_currency->findText(code);
+            // the rates might not be loaded yet
+            if ((index < 0) && headerRow.at(i).contains(u'(' + code + u')')) {
+                m_currency->addItem(code);
+                index = m_currency->count() - 1;
+            }
+            if (index >= 0) {
+                m_currency->setCurrentIndex(index);
+                return;
+            }
+        }
     }
 }
 

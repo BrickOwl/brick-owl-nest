@@ -637,7 +637,14 @@ QCoro::Task<> View::partOutItems()
                     if (!newLots.isEmpty()) {
                         inplaceLots.append(newLots);
                         m_model->insertLotsAfter(lot, std::move(newLots));
-                        m_model->removeLot(lot);
+                        if (lot->lotId()) {
+                            // just removing it would leave it on sale in the store
+                            Lot zeroedLot = *lot;
+                            zeroedLot.setQuantity(0);
+                            m_model->changeLot(lot, zeroedLot);
+                        } else {
+                            m_model->removeLot(lot);
+                        }
                         partcount++;
                     }
                 }

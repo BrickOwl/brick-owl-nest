@@ -870,11 +870,21 @@ void Document::remove()
     int oldRow = oldCurrentIdx.row();
     int oldCol = oldCurrentIdx.column();
 
+    const bool hasStoreLots = std::any_of(m_selectedLots.cbegin(), m_selectedLots.cend(),
+                                          [](const Lot *lot) { return lot->lotId() != 0; });
+
     m_model->removeLots(m_selectedLots);
 
     int rowCount = m_model->rowCount();
     QModelIndex newCurrentIdx = m_model->index(oldRow >= rowCount ? rowCount - 1 : oldRow, oldCol);
     m_selectionModel->setCurrentIndex(newCurrentIdx, QItemSelectionModel::Current);
+
+    if (hasStoreLots && !m_warnedAboutRemovedStoreLots) {
+        m_warnedAboutRemovedStoreLots = true; // once per document is enough
+        UIHelpers::information(tr("Removing lots from this document does not remove them from your Brick Owl store.")
+                               + u"<br><br>"
+                               + tr("To stop selling a lot, undo this, set the quantity of the lot to 0 instead, and then update your store."));
+    }
 }
 
 void Document::selectAll()

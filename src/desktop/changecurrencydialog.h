@@ -26,6 +26,7 @@ private slots:
 
 private:
     void languageChange();
+    void updateOkState();
 
 private:
     QString m_from;

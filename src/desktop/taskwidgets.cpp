@@ -21,6 +21,7 @@
 #include "common/config.h"
 #include "common/documentlist.h"
 #include "common/recentfiles.h"
+#include "common/uihelpers.h"
 #include "betteritemdelegate.h"
 #include "mainwindow.h"
 
@@ -94,7 +95,13 @@ void TaskPriceGuideWidget::setPrice(double p)
         Lot lot = *pos;
 
         auto doc = m_document->model();
-        p *= Currency::inst()->rate(doc->currencyCode());
+        const double rate = Currency::inst()->rate(doc->currencyCode());
+        if (qFuzzyIsNull(rate)) {
+            UIHelpers::warning(tr("No exchange rate is available for this document's currency (%1).")
+                                   .arg(CMB_BOLD(doc->currencyCode())));
+            return;
+        }
+        p *= rate;
         lot.setPrice(p);
 
         doc->changeLot(pos, lot);

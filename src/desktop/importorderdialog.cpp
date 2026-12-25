@@ -259,6 +259,18 @@ void ImportOrderDialog::importOrders(const QModelIndexList &rows, bool combined)
 
     QString defaultCCode = Config::inst()->defaultCurrencyCode();
 
+    if (combineCCode) {
+        for (auto idx : rows) {
+            auto order = idx.data(BrickLink::Orders::OrderPointerRole).value<BrickLink::Order *>();
+            if (qFuzzyIsNull(Currency::inst()->crossRate(order->currencyCode(), defaultCCode))) {
+                QMessageBox::warning(this, tr("Import Order"),
+                                     tr("No exchange rate from %1 to %2 is available, so these orders cannot be combined.")
+                                     .arg(order->currencyCode(), defaultCCode));
+                return;
+            }
+        }
+    }
+
     BrickLink::IO::ParseResult combinedPr;
     int orderCount = 0;
 

@@ -330,6 +330,7 @@ private:
 
     void setLotsDirect(const LotList &lots);
     void insertLotsDirect(const LotList &lots, QVector<int> &positions, QVector<int> &sortedPositions, QVector<int> &filteredPositions);
+    void prepareNewLots(const LotList &lots);
     void removeLotsDirect(const LotList &lots, QVector<int> &positions, QVector<int> &sortedPositions, QVector<int> &filteredPositions);
     void changeLotsDirect(std::vector<std::pair<Lot *, Lot> > &changes);
     void changeCurrencyDirect(const QString &ccode, double crate, double *&prices);

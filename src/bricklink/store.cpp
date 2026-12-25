@@ -235,7 +235,13 @@ std::vector<StoreUpdate::Change> StoreUpdate::changes(const LotList &lots,
                                                       QStringList *problems)
 {
     std::vector<Change> result;
-    QSet<uint> lotIds;
+
+    // if two lots have the same id, there is no way to know which of them is the right one
+    QHash<uint, int> lotIdCount;
+    for (const Lot *lot : lots) {
+        if (lot->lotId() && (lot->status() != Status::Exclude))
+            ++lotIdCount[lot->lotId()];
+    }
 
     auto problem = [problems](const Lot *lot, const QString &text) {
         if (problems) {
@@ -302,12 +308,10 @@ std::vector<StoreUpdate::Change> StoreUpdate::changes(const LotList &lots,
             continue;
         }
 
-        if (lotIds.contains(lot->lotId())) {
+        if (lotIdCount.value(lot->lotId()) > 1) {
             problem(lot, tr("the lot id %1 is used more than once").arg(lot->lotId()));
             continue;
         }
-        lotIds.insert(lot->lotId());
-
         if (!base)
             continue;
 
@@ -316,12 +320,15 @@ std::vector<StoreUpdate::Change> StoreUpdate::changes(const LotList &lots,
             problem(lot, tr("the item or color of an existing lot cannot be changed: add a new lot instead"));
             continue;
         }
-        if (base->quantity() != lot->quantity()) {
+        // the document can have negative quantities, the store can't
+        const int storeQuantity = std::max(0, base->quantity());
+        const int newQuantity = std::max(0, lot->quantity());
+        if (storeQuantity != newQuantity) {
             // relative, so that sales in the meantime are not overwritten
-            if (lot->quantity() <= 0)
+            if (!newQuantity)
                 args.addQueryItem(u"absolute_quantity"_qs, u"0"_qs);
             else
-                args.addQueryItem(u"relative_quantity"_qs, QString::number(lot->quantity() - base->quantity()));
+                args.addQueryItem(u"relative_quantity"_qs, QString::number(newQuantity - storeQuantity));
             change.fields << tr("quantity");
         }
         if (!qFuzzyCompare(base->price(), lot->price())) {

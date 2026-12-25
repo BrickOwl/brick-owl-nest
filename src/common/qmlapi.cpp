@@ -162,7 +162,7 @@ QWindow *QmlBrickStore::mainWindow() const
 /*! \qmlmethod string BrickStore::exchangeRate(string fromCode, string toCode)
 
     Returns the currency exchange cross-rate between the two given \a fromCode and \a toCode
-    currencies, denoted as ISO currency code (e.g. \c EUR).
+    currencies, denoted as ISO currency code (e.g. \c EUR), or \c 0 if there is no rate available.
 */
 double QmlBrickStore::exchangeRate(const QString &fromCode, const QString &toCode) const
 {

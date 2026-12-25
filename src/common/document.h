@@ -350,6 +350,7 @@ private:
     QUuid                 m_uuid;  // for autosave
     QTimer                m_autosaveTimer;
     mutable bool          m_autosaveClean = true;
+    bool                  m_warnedAboutRemovedStoreLots = false;
     bool                  m_restoredFromAutosave = false;
 
     friend class AutosaveJob;

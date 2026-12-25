@@ -32,6 +32,8 @@ enum class Field {
 struct Options
 {
     QLocale locale = QLocale::c();                            // decimal/grouping for numeric cells
+    bool detectDecimalPoint = false;                          // look at the prices, use locale only if unsure
+    QString currencyCode;                                     // of the prices
     bool firstRowIsHeader = false;                            // drop rows.first()
     QDateTime creationTime = QDateTime::currentDateTime();    // changelog cut-off
     char defaultItemType = 'P';                               // used when no ItemType column is mapped

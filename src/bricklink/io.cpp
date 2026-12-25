@@ -89,7 +89,7 @@ IO::ParseResult IO::fromBrickLinkXML(const QByteArray &data, Hint hint, const QD
     { u"TP1",          [](auto *lot, auto &v) { lot->setTierPrice(0, Utility::fixFinite(v.toDouble())); } },
     { u"TP2",          [](auto *lot, auto &v) { lot->setTierPrice(1, Utility::fixFinite(v.toDouble())); } },
     { u"TP3",          [](auto *lot, auto &v) { lot->setTierPrice(2, Utility::fixFinite(v.toDouble())); } },
-    { u"LOTID",        [](auto *lot, auto &v) { lot->setLotId(v.toUInt()); } },
+    // LOTID is ignored: a BrickLink lot id would be mistaken for a Brick Owl one
     { u"RETAIN",       [](auto *lot, auto &v) { lot->setRetain(v == u"Y"); } },
     { u"BUYERUSERNAME",[](auto *lot, auto &v) { lot->setReserved(v); } },
     { u"MYWEIGHT",     [](auto *lot, auto &v) { lot->setWeight(Utility::fixFinite(v.toDouble())); } },

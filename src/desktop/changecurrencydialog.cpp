@@ -87,6 +87,9 @@ ChangeCurrencyDialog::ChangeCurrencyDialog(const QString &from, QWidget *parent)
     w_editCustom->setValidator(new SmartDoubleValidator(0, 100000, 3, 1, w_editCustom));
     w_editCustom->setText(Currency::toDisplayString(1));
 
+    connect(w_radioCustom, &QAbstractButton::toggled, this, &ChangeCurrencyDialog::updateOkState);
+    connect(w_editCustom, &QLineEdit::textChanged, this, &ChangeCurrencyDialog::updateOkState);
+
     ratesUpdated();
 }
 
@@ -120,7 +123,12 @@ void ChangeCurrencyDialog::currencyChanged(const QString &to)
                                                        Currency::inst()->rateProviderUrl(rp).toString()));
     w_labelCustom->setText(m_labelCustomFormat.arg(m_to));
 
-    w_buttons->button(QDialogButtonBox::Ok)->setEnabled(m_from != m_to);
+    updateOkState();
+}
+
+void ChangeCurrencyDialog::updateOkState()
+{
+    w_buttons->button(QDialogButtonBox::Ok)->setEnabled((m_from != m_to) && (exchangeRate() > 0));
 }
 
 QString ChangeCurrencyDialog::currencyCode() const

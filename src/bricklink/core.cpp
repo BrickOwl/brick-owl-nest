@@ -646,6 +646,8 @@ void Core::translateBrickLinkIds(Incomplete *inc) const
             inc->m_color_id = color->id();
         } else {
             // there is no "BL:" for numbers: rely on the name instead
+            if (inc->m_color_name.isEmpty())
+                inc->m_color_name = u"BrickLink #"_qs + QString::number(inc->m_color_id);
             inc->m_color_id = Color::InvalidId;
         }
     }
@@ -790,7 +792,7 @@ Core::ResolveResult Core::resolveIncomplete(Lot *lot, uint startAtChangelogId, c
     uint resolvedColorId = colorId;
 
     bool tryToResolveItem = (itemTypeAndId.size() > 1) && itemTypeAndId.at(0);
-    bool tryToResolveColor = (colorId != Color::InvalidId);
+    bool tryToResolveColor = (colorId != Color::InvalidId) || !inc->m_color_name.isEmpty();
 
     if (startAtChangelogId || creationTime.isValid()) {
         if (tryToResolveItem)

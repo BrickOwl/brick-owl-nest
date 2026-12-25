@@ -223,8 +223,11 @@ double Currency::rate(const QString &currencyCode) const
 
 double Currency::crossRate(const QString &fromCode, const QString &toCode) const
 {
+    if (fromCode == toCode)
+        return 1;
+    // 0 if one of the rates is not available: the callers have to check that
     double f = rate(fromCode);
-    return rate(toCode) / (qFuzzyIsNull(f) ? 1 : f);
+    return qFuzzyIsNull(f) ? 0 : (rate(toCode) / f);
 }
 
 QCoro::Task<> Currency::updateRates(bool silent)

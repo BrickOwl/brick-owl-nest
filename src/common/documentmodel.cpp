@@ -28,6 +28,7 @@
 #include "bricklink/model.h"
 #include "bricklink/picture.h"
 #include "config.h"
+#include "uihelpers.h"
 #include "documentmodel.h"
 #include "documentmodel_p.h"
 
@@ -80,6 +81,13 @@ private:
                   const R defaultValue)
     {
         if (mergeMode == DocumentModel::MergeMode::MergeAverage) { // weighted by quantity
+            // 0 means "not set": it must not pull down the average
+            if (qFuzzyIsNull((from.*G)()))
+                return false;
+            if (qFuzzyIsNull((to.*G)())) {
+                copy(from, to);
+                return true;
+            }
             int fromQty = std::abs(from.quantity());
             int toQty = std::abs(to.quantity());
 
@@ -822,11 +830,20 @@ QCoro::Task<int> DocumentModel::addLots(BrickLink::LotList &&lotsRef, AddLotMode
                 }
                 newLotPtr->setDateAdded(QDateTime::currentDateTimeUtc());
 
-                newLotPtrs.removeOne(newLotPtr);
-                qDeleteAll(newLotPtrs);
+                if (existingLotPtr->lotId()) {
+                    // The existing lot is in the store: just removing it here would leave it on
+                    // sale there. So it stays, but gets all the values of the new one.
+                    Lot consolidatedLot = *newLotPtr;
+                    consolidatedLot.setLotId(existingLotPtr->lotId());
+                    changeLot(existingLotPtr, consolidatedLot);
+                    qDeleteAll(newLotPtrs);
+                } else {
+                    newLotPtrs.removeOne(newLotPtr);
+                    qDeleteAll(newLotPtrs);
 
-                appendLot(std::move(newLotPtr)); // pass on ownership
-                removeLot(existingLotPtr);
+                    appendLot(std::move(newLotPtr)); // pass on ownership
+                    removeLot(existingLotPtr);
+                }
                 ++consolidateCount;
             }
         }
@@ -898,17 +915,34 @@ QCoro::Task<> DocumentModel::consolidateLots(BrickLink::LotList lots)
             if (lotPtr != destinationLotPtr) {
                 mergeLotFields(*lotPtr, consolidatedLot, consolidate.fieldMergeModes);
                 consolidatedLot.setQuantity(consolidatedLot.quantity() + lotPtr->quantity());
-
-                if (consolidate.doNotDeleteEmpty) {
-                    Lot zeroedLot = *lotPtr;
-                    zeroedLot.setQuantity(0);
-                    changeLot(lotPtr, zeroedLot);
-                } else {
-                    removeLot(lotPtr);
-                }
             }
         }
-        changeLot(destinationLotPtr, consolidatedLot);
+
+        // If only the other lots are in the store, then update one of those instead of creating
+        // a new lot there
+        Lot *targetLotPtr = destinationLotPtr;
+        if (!targetLotPtr->lotId()) {
+            auto it = std::find_if(consolidate.lots.cbegin(), consolidate.lots.cend(),
+                                   [](const Lot *lot) { return lot->lotId() != 0; });
+            if (it != consolidate.lots.cend())
+                targetLotPtr = *it;
+        }
+        consolidatedLot.setLotId(targetLotPtr->lotId());
+
+        for (Lot *lotPtr : consolidate.lots) {
+            if (lotPtr == targetLotPtr)
+                continue;
+            // A lot that is in the store has to stay here with a quantity of 0: just removing it
+            // would leave it on sale there
+            if (consolidate.doNotDeleteEmpty || lotPtr->lotId()) {
+                Lot zeroedLot = *lotPtr;
+                zeroedLot.setQuantity(0);
+                changeLot(lotPtr, zeroedLot);
+            } else {
+                removeLot(lotPtr);
+            }
+        }
+        changeLot(targetLotPtr, consolidatedLot);
 
         ++consolidateCount;
     }
@@ -998,6 +1032,13 @@ bool DocumentModel::mergeLotFields(const Lot &from, Lot &to, const FieldMergeMod
         changed = true;
     if (FieldOp<&Lot::tierPrice2, &Lot::setTierPrice2>::merge(from, to, mergeModeFor(TierP3)))
         changed = true;
+    // a tier price is useless without its quantity
+    for (int i = 0; i < 3; ++i) {
+        if ((to.tierQuantity(i) <= 0) && (to.tierPrice(i) > 0) && (from.tierQuantity(i) > 0)) {
+            to.setTierQuantity(i, from.tierQuantity(i));
+            changed = true;
+        }
+    }
     if (FieldOp<&Lot::quantity, &Lot::setQuantity>::merge(from, to, mergeModeFor(Quantity)))
         changed = true;
     if (FieldOp<&Lot::bulkQuantity, &Lot::setBulkQuantity>::merge(from, to, mergeModeFor(Bulk)))
@@ -1089,14 +1130,50 @@ bool DocumentModel::clear()
     return true;
 }
 
+void DocumentModel::prepareNewLots(const LotList &lots)
+{
+    // A lot id can only be used once per document. Copies of a lot are new lots, but if the
+    // original was removed (cut & paste), then the copy takes its place, including the values that
+    // are in the store.
+    if (std::none_of(lots.cbegin(), lots.cend(), [](const Lot *lot) { return lot->lotId() != 0; }))
+        return;
+
+    QSet<uint> usedLotIds;
+    for (const Lot *lot : std::as_const(m_lots)) {
+        if (lot->lotId())
+            usedLotIds.insert(lot->lotId());
+    }
+    QHash<uint, Lot> removedBases;
+    for (auto it = m_differenceBase.cbegin(); it != m_differenceBase.cend(); ++it) {
+        const uint lotId = it.value().lotId();
+        if (lotId && !usedLotIds.contains(lotId))
+            removedBases.insert(lotId, it.value());
+    }
+
+    for (Lot *lot : lots) {
+        const uint lotId = lot->lotId();
+        if (!lotId)
+            continue;
+        if (usedLotIds.contains(lotId)) {
+            lot->setLotId(0);
+        } else {
+            usedLotIds.insert(lotId);
+            if (auto it = removedBases.constFind(lotId); it != removedBases.cend())
+                m_differenceBase.insert(lot, *it);
+        }
+    }
+}
+
 void DocumentModel::appendLot(Lot * &&lot)
 {
+    prepareNewLots({ lot });
     m_undo->push(new AddRemoveCmd(AddRemoveCmd::Add, this, { }, { }, { }, { lot }));
     lot = nullptr;
 }
 
 void DocumentModel::appendLots(LotList &&lots)
 {
+    prepareNewLots(lots);
     m_undo->push(new AddRemoveCmd(AddRemoveCmd::Add, this, { }, { }, { }, lots));
     lots.clear();
 }
@@ -1105,6 +1182,7 @@ void DocumentModel::insertLotsAfter(const Lot *afterLot, LotList &&lots)
 {
     if (lots.empty())
         return;
+    prepareNewLots(lots);
 
     int afterPos = m_lotIndex.value(afterLot, -1) + 1;
     int afterSortedPos = int(m_sortedLots.indexOf(const_cast<Lot *>(afterLot))) + 1;
@@ -1132,6 +1210,7 @@ void DocumentModel::insertLotsAfter(const LotList &afterLots, LotList &&lots)
         return;
     if (afterLots.size() != lots.size())
         return;
+    prepareNewLots(lots);
 
     QVector<int> positions(int(lots.size()));
     QVector<int> sortedPositions(int(lots.size()));
@@ -1566,6 +1645,11 @@ void DocumentModel::adjustLotCurrencyToModel(BrickLink::LotList &lots, const QSt
 {
     if (currencyCode() != fromCurrency) {
         double r = Currency::inst()->crossRate(fromCurrency, currencyCode());
+        if (qFuzzyIsNull(r) && !lots.isEmpty()) {
+            // the numbers would be wrong in this document's currency: better no price at all
+            UIHelpers::warning(tr("No exchange rate from %1 to %2 is available, so the prices of the added items were left empty.")
+                                   .arg(CMB_BOLD(fromCurrency), CMB_BOLD(currencyCode())));
+        }
         if (!qFuzzyCompare(r, 1.)) {
             for (auto lot : lots) {
                 lot->setCost(lot->cost() * r);

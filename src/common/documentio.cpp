@@ -173,6 +173,8 @@ Document *DocumentIO::loadCSV(const QString &fileName, const QList<CsvImport::Fi
         CsvImport::Options opts = options;
         opts.creationTime = f.fileTime(QFile::FileModificationTime);
         auto result = CsvImport::toLots(tokens.rows, mapping, opts);
+        if (!opts.currencyCode.isEmpty())
+            result.setCurrencyCode(opts.currencyCode);
 
         auto *document = Document::create(new DocumentModel(std::move(result))); // Document owns the items now
         document->setTitle(tr("Import of %1").arg(QFileInfo(fileName).fileName()));
@@ -524,7 +526,7 @@ Document *DocumentIO::parseBsxInventory(QFile *in)
             { u"TP1",          [](auto *lot, auto &v) { lot->setTierPrice(0, Utility::fixFinite(v.toDouble())); } },
             { u"TP2",          [](auto *lot, auto &v) { lot->setTierPrice(1, Utility::fixFinite(v.toDouble())); } },
             { u"TP3",          [](auto *lot, auto &v) { lot->setTierPrice(2, Utility::fixFinite(v.toDouble())); } },
-            { u"LotID",        [](auto *lot, auto &v) { lot->setLotId(v.toUInt()); } },
+            // LotID is ignored: a BrickLink lot id would be mistaken for a Brick Owl one
             { u"Retain",       [](auto *lot, auto &v) { lot->setRetain(v.isEmpty() || (v == u"Y")); } },
             { u"Reserved",     [](auto *lot, auto &v) { lot->setReserved(v); } },
             { u"TotalWeight",  [](auto *lot, auto &v) { lot->setTotalWeight(Utility::fixFinite(v.toDouble())); } },
@@ -577,6 +579,7 @@ Document *DocumentIO::parseBsxInventory(QFile *in)
                 // doesn't leak it
                 auto lot = std::make_unique<Lot>();
                 lot->setIncomplete(new BrickLink::Incomplete);
+                lot->isIncomplete()->m_color_id = 0; // if there is no ColorID
                 baseValues.clear();
 
                 while (xml.readNextStartElement()) {
@@ -929,10 +932,12 @@ static const QStringList nestLotColumns = {
     u"condition"_qs, u"quantity"_qs, u"price"_qs, u"sale_percent"_qs, u"bulk_quantity"_qs,
     u"cost"_qs, u"public_note"_qs, u"personal_note"_qs, u"for_sale"_qs, u"tier_prices"_qs,
     u"lot_id"_qs, u"status"_qs, u"marker_text"_qs, u"marker_color"_qs, u"reserved"_qs,
-    u"currency"_qs,
+    u"currency"_qs, u"retain"_qs, u"stockroom"_qs, u"weight"_qs, u"date_added"_qs,
+    u"date_last_sold"_qs,
 };
 // the fields that are compared when updating a Brick Owl store
 static const QStringList nestBaseColumns = {
+    u"item_type"_qs, u"item_id"_qs, u"color_id"_qs,
     u"condition"_qs, u"quantity"_qs, u"price"_qs, u"sale_percent"_qs, u"bulk_quantity"_qs,
     u"cost"_qs, u"public_note"_qs, u"personal_note"_qs, u"for_sale"_qs, u"tier_prices"_qs,
 };
@@ -951,13 +956,18 @@ QString nestValue(const Lot *lot, const QString &column, const QString &currency
     if (column == u"item_id")
         return QString::fromLatin1(lot->itemId());
     if (column == u"color_id")
-        return lot->color() ? QString::number(lot->color()->id()) : QString();
+        return (lot->colorId() != BrickLink::Color::InvalidId) ? QString::number(lot->colorId()) : QString();
     if (column == u"item_name")
         return lot->itemName();
     if (column == u"color_name")
         return lot->colorName();
-    if (column == u"condition")
-        return QString::fromLatin1(BrickLink::brickOwlCondition(lot->condition(), lot->subCondition()));
+    if (column == u"condition") {
+        const auto code = BrickLink::brickOwlCondition(lot->condition(), lot->subCondition());
+        if (!code.isEmpty())
+            return QString::fromLatin1(code);
+        // not a combination that Brick Owl knows, but new and used must not be mixed up
+        return (lot->condition() == BrickLink::Condition::New) ? u"new"_qs : u"used"_qs;
+    }
     if (column == u"quantity")
         return QString::number(lot->quantity());
     if (column == u"price")
@@ -999,6 +1009,22 @@ QString nestValue(const Lot *lot, const QString &column, const QString &currency
         return lot->reserved();
     if (column == u"currency")
         return currencyCode;
+    if (column == u"retain")
+        return lot->retain() ? u"1"_qs : u"0"_qs;
+    if (column == u"stockroom") {
+        switch (lot->stockroom()) {
+        case BrickLink::Stockroom::A: return u"A"_qs;
+        case BrickLink::Stockroom::B: return u"B"_qs;
+        case BrickLink::Stockroom::C: return u"C"_qs;
+        default                     : return { };
+        }
+    }
+    if (column == u"weight") // only if it was changed, else it comes from the catalog
+        return lot->hasCustomWeight() ? QString::number(lot->weight(), 'g', 10) : QString();
+    if (column == u"date_added")
+        return lot->dateAdded().isValid() ? lot->dateAdded().toString(Qt::ISODateWithMs) : QString();
+    if (column == u"date_last_sold")
+        return lot->dateLastSold().isValid() ? lot->dateLastSold().toString(Qt::ISODateWithMs) : QString();
     return { };
 }
 
@@ -1007,10 +1033,13 @@ void setNestValue(Lot *lot, const QString &column, const QString &v)
     if (column == u"condition") {
         BrickLink::Condition cond = BrickLink::Condition::New;
         BrickLink::SubCondition subCond = BrickLink::SubCondition::None;
-        if (BrickLink::fromBrickOwlCondition(v.toLatin1(), &cond, &subCond)) {
-            lot->setCondition(cond);
-            lot->setSubCondition(subCond);
-        }
+        const QByteArray code = v.trimmed().toLower().toLatin1();
+        // Used without a grade was saved as an empty condition by older versions. The grade is
+        // set in fixNestCondition(), because that needs the item type
+        if (!BrickLink::fromBrickOwlCondition(code, &cond, &subCond) && !code.startsWith('n'))
+            cond = BrickLink::Condition::Used;
+        lot->setCondition(cond);
+        lot->setSubCondition(subCond);
     } else if (column == u"quantity") {
         lot->setQuantity(v.toInt());
     } else if (column == u"price") {
@@ -1026,7 +1055,26 @@ void setNestValue(Lot *lot, const QString &column, const QString &v)
     } else if (column == u"personal_note") {
         lot->setRemarks(v);
     } else if (column == u"for_sale") {
-        lot->setStockroom((v.trimmed() == u"0") ? BrickLink::Stockroom::A : BrickLink::Stockroom::None);
+        if (v.trimmed() != u"0")
+            lot->setStockroom(BrickLink::Stockroom::None);
+        else if (lot->stockroom() == BrickLink::Stockroom::None)
+            lot->setStockroom(BrickLink::Stockroom::A);
+    } else if (column == u"stockroom") {
+        // for_sale comes first and decides if the lot is in a stockroom, this is just which one
+        if (lot->stockroom() != BrickLink::Stockroom::None) {
+            const QString s = v.trimmed().toUpper();
+            lot->setStockroom((s == u"B") ? BrickLink::Stockroom::B
+                                          : (s == u"C") ? BrickLink::Stockroom::C
+                                                        : BrickLink::Stockroom::A);
+        }
+    } else if (column == u"retain") {
+        lot->setRetain(v.trimmed() == u"1");
+    } else if (column == u"weight") {
+        lot->setWeight(Utility::fixFinite(v.toDouble()));
+    } else if (column == u"date_added") {
+        lot->setDateAdded(QDateTime::fromString(v.trimmed(), Qt::ISODateWithMs));
+    } else if (column == u"date_last_sold") {
+        lot->setDateLastSold(QDateTime::fromString(v.trimmed(), Qt::ISODateWithMs));
     } else if (column == u"tier_prices") {
         for (int i = 0; i < 3; ++i) {
             lot->setTierQuantity(i, 0);
@@ -1049,6 +1097,14 @@ void setNestValue(Lot *lot, const QString &column, const QString &v)
         lot->setMarkerColor(v.isEmpty() ? QColor() : QColor(v));
     } else if (column == u"reserved") {
         lot->setReserved(v);
+    }
+}
+
+void fixNestCondition(Lot *lot)
+{
+    if (lot->itemType() && (lot->condition() == BrickLink::Condition::Used)
+            && (lot->subCondition() == BrickLink::SubCondition::None)) {
+        lot->setSubCondition(BrickLink::defaultSubCondition(lot->itemType(), lot->condition()));
     }
 }
 
@@ -1229,18 +1285,29 @@ Document *DocumentIO::parseNestFile(QFile *in)
         if ((row.size() == 1) && row.constFirst().trimmed().isEmpty())
             continue; // an empty line
 
+        // Brick Owl ids: no translation needed
+        auto identity = [&](const QString &prefix) {
+            auto inc = std::make_unique<BrickLink::Incomplete>();
+            inc->m_item_id = value(prefix + u"item_id").trimmed().toLatin1();
+            const QString type = value(prefix + u"item_type").trimmed();
+            if (!type.isEmpty())
+                inc->m_itemtype_id = type.at(0).toUpper().toLatin1();
+            bool colorOk = false;
+            const uint colorId = value(prefix + u"color_id").trimmed().toUInt(&colorOk);
+            if (colorOk)
+                inc->m_color_id = colorId;
+            return inc;
+        };
+
         auto lot = std::make_unique<Lot>();
-        auto *inc = new BrickLink::Incomplete;
-        inc->m_item_id = value(u"item_id"_qs).trimmed().toLatin1();
-        const QString type = value(u"item_type"_qs).trimmed();
-        if (!type.isEmpty())
-            inc->m_itemtype_id = type.at(0).toUpper().toLatin1();
-        bool colorOk = false;
-        const uint colorId = value(u"color_id"_qs).trimmed().toUInt(&colorOk);
-        inc->m_color_id = colorOk ? colorId : 0;
+        auto inc = identity({ });
+        const BrickLink::Incomplete lotIdentity = *inc;
         inc->m_item_name = value(u"item_name"_qs);
         inc->m_color_name = value(u"color_name"_qs);
-        lot->setIncomplete(inc);
+        // without an id, a color name is a color that Brick Owl doesn't know
+        if ((inc->m_color_id == BrickLink::Color::InvalidId) && inc->m_color_name.isEmpty())
+            inc->m_color_id = 0;
+        lot->setIncomplete(inc.release());
 
         for (const QString &c : nestLotColumns) {
             if (columns.contains(c))
@@ -1249,19 +1316,31 @@ Document *DocumentIO::parseNestFile(QFile *in)
         if (currencyCode.isEmpty())
             currencyCode = value(u"currency"_qs).trimmed();
 
-        // Brick Owl ids: no translation needed
         switch (BrickLink::core()->resolveIncomplete(lot.get(), 0, { })) {
         case BrickLink::Core::ResolveResult::Fail: contents.incInvalidLotCount(); break;
         default: break;
         }
 
         Lot base = *lot;
-        base.setIncomplete(lot->isIncomplete() ? new BrickLink::Incomplete(*lot->isIncomplete()) : nullptr);
+        if (!value(u"base_item_id"_qs).trimmed().isEmpty()) { // older files don't have this
+            auto baseInc = identity(u"base_"_qs);
+            if (*baseInc != lotIdentity) {
+                // the item or color was changed since the last upload
+                if (baseInc->m_color_id == BrickLink::Color::InvalidId)
+                    baseInc->m_color_id = 0;
+                base.setItem(nullptr);
+                base.setColor(nullptr);
+                base.setIncomplete(baseInc.release());
+                BrickLink::core()->resolveIncomplete(&base, 0, { });
+            }
+        }
         for (const QString &c : nestBaseColumns) {
             const QString baseColumn = u"base_" + c;
             if (columns.contains(baseColumn))
                 setNestValue(&base, c, value(baseColumn));
         }
+        fixNestCondition(lot.get());
+        fixNestCondition(&base);
         contents.addToDifferenceModeBase(lot.get(), base);
         contents.addLot(lot.release());
     }

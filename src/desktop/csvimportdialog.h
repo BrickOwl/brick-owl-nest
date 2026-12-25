@@ -73,6 +73,7 @@ public:
 private:
     void reparse(bool guessMapping);
     void pickField(int column);
+    void guessCurrency(const QStringList &headerRow);
     void updateOkState();
     QList<CsvImport::Field> guessMapping(const QStringList &headerRow) const;
 
@@ -82,6 +83,7 @@ private:
     QComboBox *m_encoding;
     QButtonGroup *m_separator;
     QComboBox *m_numberFormat;
+    QComboBox *m_currency;
     QCheckBox *m_firstRowHeader;
 
     QTableView *m_preview;
