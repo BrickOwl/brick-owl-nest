@@ -650,8 +650,9 @@ void PriceGuideWidget::paintEvent(QPaintEvent *e)
         }
         case cell::Quantity:
             if (!is_updating) {
-                // Brick Owl has no sold quantities: the past 6 months' quantity stays empty
-                if (valid && (c.m_time != BrickLink::Time::PastSix)) {
+                if (valid && (c.m_time == BrickLink::Time::PastSix)) {
+                    str = u"-"_qs; // Brick Owl has no sold quantities
+                } else if (valid) {
                     auto qty = d->m_pg->quantity(c.m_time, c.m_condition);
                     auto lots = d->m_pg->lots(c.m_time, c.m_condition);
                     if (!qty && !lots)
