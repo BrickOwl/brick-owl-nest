@@ -207,7 +207,7 @@ void DesktopApplication::init()
 
 #if defined(SENTRY_ENABLED)
     if (Config::inst()->sentryConsent() == Config::SentryConsent::Unknown) {
-        QString text = tr("Send anonymous crash reports to Brick Owl?<br><br>If Brick Owl Nest crashes, a report with the technical details of the crash is sent to Brick Owl, so that we can fix it. It never includes your documents, your inventory or your Brick Owl API key.<br><br>You can turn crash reporting on or off at any time in Settings.");
+        QString text = tr("Send crash reports to Brick Owl?<br><br>If Brick Owl Nest crashes, a report with the technical details of the crash is sent to Brick Owl, so that we can fix it. We do not add your name, your documents or your Brick Owl API key, but the report contains a small part of the memory the app was using, which can include some of your data.<br><br>You can turn crash reporting on or off at any time in Settings.");
 
         switch (QMessageBox::question(MainWindow::inst(), QCoreApplication::applicationName(), text)) {
         case QMessageBox::Yes:

@@ -831,8 +831,17 @@ void Application::checkSentryConsent()
 
 void Application::addSentryBreadcrumb(QtMsgType msgType, const QMessageLogContext &msgCtx, const QString &msg)
 {
-    if (s_sentryInterface)
-        s_sentryInterface->addBreadcrumb(msgType, msgCtx, msg);
+    // Log messages can contain file names (and with them the user's name), items from the user's
+    // documents, or answers from servers: a crash report only gets the place in the source code
+    // that logged a message, but never its text.
+    Q_UNUSED(msg)
+    if (s_sentryInterface) {
+        const QByteArray path(msgCtx.file);
+        const QString file = QString::fromLatin1(path.mid(std::max(path.lastIndexOf('/'), path.lastIndexOf('\\')) + 1));
+        s_sentryInterface->addBreadcrumb(msgType, msgCtx, file.isEmpty()
+                                         ? u"(log message)"_qs
+                                         : file + u':' + QString::number(msgCtx.line));
+    }
 }
 
 void Application::setupLogging()

@@ -23,7 +23,6 @@ class Config : public QSettings
     Q_PROPERTY(bool restoreLastSession READ restoreLastSession WRITE setRestoreLastSession NOTIFY restoreLastSessionChanged)
     Q_PROPERTY(bool showInputErrors READ showInputErrors WRITE setShowInputErrors NOTIFY showInputErrorsChanged)
     Q_PROPERTY(bool showDifferenceIndicators READ showDifferenceIndicators WRITE setShowDifferenceIndicators NOTIFY showDifferenceIndicatorsChanged)
-    Q_PROPERTY(QString brickOwlApiKey READ brickOwlApiKey WRITE setBrickOwlApiKey NOTIFY brickOwlApiKeyChanged)
     Q_PROPERTY(Config::UITheme uiTheme READ uiTheme WRITE setUITheme NOTIFY uiThemeChanged)
     Q_PROPERTY(Config::UISize mobileUISize READ mobileUISize WRITE setMobileUISize NOTIFY mobileUISizeChanged)
     Q_PROPERTY(int rowHeightPercent READ rowHeightPercent WRITE setRowHeightPercent NOTIFY rowHeightPercentChanged)
@@ -90,6 +89,7 @@ public:
 
     static constexpr int MaxFilterHistory = 20;
 
+    // not a property on purpose: user scripts can read all the properties of this class
     QString brickOwlApiKey() const;
     void setBrickOwlApiKey(const QString &apiKey);
     // the Brick Owl grade for used items without one, e.g. from BrickLink files (a SubCondition)

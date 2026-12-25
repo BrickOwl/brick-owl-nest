@@ -5992,8 +5992,8 @@ Rechts-Click: Menü</translation>
     </message>
     <message>
         <location line="+7"/>
-        <source>Send anonymous crash reports</source>
-        <translation>Sende einen anonymen Absturzbericht</translation>
+        <source>Send crash reports</source>
+        <translation>Absturzberichte senden</translation>
     </message>
     <message>
         <location line="+124"/>

@@ -5864,8 +5864,8 @@ Clic derecho: Menu</translation>
     </message>
     <message>
         <location line="+7"/>
-        <source>Send anonymous crash reports</source>
-        <translation>Enviar informes de fallo anónimos</translation>
+        <source>Send crash reports</source>
+        <translation>Enviar informes de fallo</translation>
     </message>
     <message>
         <location line="+504"/>

@@ -248,7 +248,7 @@
        <item row="8" column="1">
         <widget class="QCheckBox" name="w_crash_reports">
          <property name="text">
-          <string>Send anonymous crash reports</string>
+          <string>Send crash reports</string>
          </property>
         </widget>
        </item>
@@ -273,7 +273,7 @@
             </sizepolicy>
            </property>
            <property name="text">
-            <string>If Brick Owl Nest crashes, a report with the technical details of the crash is sent to Brick Owl, so that we can fix it. It never includes your documents, your inventory or your Brick Owl API key. &lt;a href=&quot;https://www.brickowl.com/help/privacy&quot;&gt;Privacy policy&lt;/a&gt;</string>
+            <string>If Brick Owl Nest crashes, a report with the technical details of the crash is sent to Brick Owl, so that we can fix it. We do not add your name, your documents or your Brick Owl API key, but the report contains a small part of the memory the app was using, which can include some of your data. &lt;a href=&quot;https://www.brickowl.com/help/privacy&quot;&gt;Privacy policy&lt;/a&gt;</string>
            </property>
            <property name="alignment">
             <set>Qt::AlignmentFlag::AlignLeading|Qt::AlignmentFlag::AlignLeft|Qt::AlignmentFlag::AlignTop</set>

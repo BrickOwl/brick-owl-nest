@@ -5951,8 +5951,8 @@ Clic droit&#x202f;: Menu</translation>
     </message>
     <message>
         <location line="+7"/>
-        <source>Send anonymous crash reports</source>
-        <translation>Envoie des rapports anonymes sur les accidents</translation>
+        <source>Send crash reports</source>
+        <translation>Envoyer des rapports de plantage</translation>
     </message>
     <message>
         <location line="+124"/>

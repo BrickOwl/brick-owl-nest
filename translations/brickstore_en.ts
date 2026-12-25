@@ -5890,7 +5890,7 @@ Right click: Menu</source>
     </message>
     <message>
         <location line="+7"/>
-        <source>Send anonymous crash reports</source>
+        <source>Send crash reports</source>
         <translation type="unfinished"></translation>
     </message>
     <message>

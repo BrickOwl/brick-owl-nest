@@ -5859,8 +5859,8 @@ Högerklicka: Meny</translation>
     </message>
     <message>
         <location line="+7"/>
-        <source>Send anonymous crash reports</source>
-        <translation>Skicka anonym crash rapport</translation>
+        <source>Send crash reports</source>
+        <translation>Skicka kraschrapporter</translation>
     </message>
     <message>
         <location line="+1137"/>
