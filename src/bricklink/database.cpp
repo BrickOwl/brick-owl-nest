@@ -31,6 +31,9 @@
 #include "bricklink/database.h"
 #include "bricklink/databasecrypto.h"
 #if !defined(BS_BACKEND)
+#  include "common/config.h"
+#endif
+#if !defined(BS_BACKEND)
 #  include "bricklink/brickowlapi.h"
 #  include "version.h"
 #endif
@@ -94,6 +97,18 @@ bool Database::isUpdateNeeded() const
 {
     return (m_updateInterval > 0)
             && (!m_valid || (m_lastUpdated.secsTo(QDateTime::currentDateTime()) > m_updateInterval));
+}
+
+bool Database::wasCheckedWithin(std::chrono::seconds time) const
+{
+#if defined(BS_BACKEND)
+    Q_UNUSED(time)
+    return false;
+#else
+    const auto last = Config::inst()->value(u"BrickOwl/LastCatalogCheck"_qs).toDateTime();
+    const qint64 age = last.isValid() ? last.secsTo(QDateTime::currentDateTimeUtc()) : -1;
+    return (age >= 0) && (age < time.count());
+#endif
 }
 
 QString Database::defaultDatabaseName(Version version)
@@ -188,8 +203,10 @@ QCoro::Task<QJsonObject> Database::requestInfo()
             updateUrl.clear();
         }
         setAppUpdateRequired(info.value(u"message").toString().trimmed(), updateUrl);
+        Config::inst()->remove(u"BrickOwl/LastCatalogCheck"_qs); // ask again on the next start
     } else {
         clearAppUpdateRequired();
+        Config::inst()->setValue(u"BrickOwl/LastCatalogCheck"_qs, QDateTime::currentDateTimeUtc());
     }
     co_return info;
 #endif

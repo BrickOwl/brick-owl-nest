@@ -4,6 +4,8 @@
 
 #pragma once
 
+#include <chrono>
+
 #include <QObject>
 #include <QDateTime>
 #include <QMutex>
@@ -159,6 +161,7 @@ public:
     // disturbs open documents. It only notices if the app needs updating; a newer catalog is
     // downloaded at the next start or the next update. Errors are only logged.
     QCoro::Task<> checkIn();
+    bool wasCheckedWithin(std::chrono::seconds time) const;
 
     // reads the app's own copy by default, but also a plain database file
     void read(const QString &fileName = { });

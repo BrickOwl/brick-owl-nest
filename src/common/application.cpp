@@ -362,13 +362,16 @@ void Application::afterInit()
     });
 
     auto delayedInit = [this]() {
-        if ((!BrickLink::core()->database()->isValid()
-             || BrickLink::core()->database()->isUpdateNeeded()) && OnlineState::inst()->isOnline()) {
+        // Brick Owl only allows a few of these requests per day: starting the app often must not
+        // use them all up, because without any left a missing catalog can't be downloaded
+        const auto *db = BrickLink::core()->database();
+        if ((!db->isValid() || (db->isUpdateNeeded() && !db->wasCheckedWithin(4h)))
+                && OnlineState::inst()->isOnline()) {
             if (!QCoro::waitFor(updateDatabase())) {
                 if (!BrickLink::core()->database()->isValid())
                     QCoro::waitFor(UIHelpers::warning(tr("Could not load the Brick Owl catalog files.<br /><br />The program is not functional without these files.")));
             }
-        } else if (BrickLink::core()->database()->isValid() && OnlineState::inst()->isOnline()) {
+        } else if (db->isValid() && !db->wasCheckedWithin(20h) && OnlineState::inst()->isOnline()) {
             // the catalog isn't due for an update: just check in
             BrickLink::core()->database()->checkIn();
         }
