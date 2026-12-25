@@ -52,12 +52,14 @@ OrderInformationDialog::OrderInformationDialog(const BrickLink::Order *order, QW
     const QString bon(u"<b>"_qs);
     const QString boff(u"</b>"_qs);
 
-    w_info->setText(tr("Order %1, %2 %3 on %4").arg(
+    w_info->setText(Utility::safeRichText(tr("Order %1, %2 %3 on %4").arg(
                         bon + order->id() + boff,
                         order->type() == BrickLink::OrderType::Received ? tr("received from")
                                                                         : tr("placed at"),
                         bon + order->otherParty() + boff,
-                        loc.toString(order->date())));
+                        loc.toString(order->date()))));
+    for (auto *label : { w_status, w_paymentType, w_paymentStatus, w_currencyCode })
+        label->setTextFormat(Qt::PlainText);
     w_status->setText(order->statusAsString());
     w_lastUpdated->setText(loc.toString(order->lastUpdated()));
     setup(w_tracking, w_trackingCopy, order->trackingNumber());

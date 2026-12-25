@@ -113,7 +113,7 @@ QCoro::Task<> CheckForUpdatesDialog::downloadInstaller(QString installerName, QU
     reply->deleteLater();
 
     if (reply->error() != QNetworkReply::NoError) {
-        QMessageBox::warning(nullptr, m_title, tr("Download failed: %1").arg(reply->errorString()));
+        QMessageBox::warning(nullptr, m_title, tr("Download failed: %1").arg(reply->errorString().toHtmlEscaped()));
     } else {
         QFile f(m_updatesPath + installerName);
         if (f.open(QIODevice::WriteOnly))

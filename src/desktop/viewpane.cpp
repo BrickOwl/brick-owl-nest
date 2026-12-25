@@ -449,7 +449,7 @@ void ViewPane::activateDocument(Document *document)
     }
     m_viewStack->setCurrentWidget(view);
     view->setFocus();
-    m_viewList->setToolTip(document->filePathOrTitle());
+    m_viewList->setToolTip(Utility::safeRichText(document->filePathOrTitle()));
 }
 
 Document *ViewPane::activeDocument() const

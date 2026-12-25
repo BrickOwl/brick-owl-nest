@@ -5,6 +5,7 @@
 #include <QIcon>
 #include <QPainter>
 
+#include "utility/utility.h"
 #include "documentlist.h"
 
 
@@ -77,7 +78,7 @@ QVariant DocumentList::data(const QModelIndex &index, int role) const
         QString s = document->filePathOrTitle();
         if (document->model()->isModified())
             s.append(u"*"_qs);
-        return s;
+        return Utility::safeRichText(s);
     }
     case Qt::DisplayRole: {
         QString s = document->title();

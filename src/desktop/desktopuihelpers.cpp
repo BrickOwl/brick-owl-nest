@@ -89,7 +89,8 @@ QCoro::Task<UIHelpers::StandardButton> DesktopUIHelpers::showMessageBox(QString 
                                                                         QString title)
 {
     if (qobject_cast<QApplication *>(qApp)) {
-        QMessageBox mb(QMessageBox::Icon(icon), !title.isEmpty() ? title : defaultTitle(), msg,
+        QMessageBox mb(QMessageBox::Icon(icon), !title.isEmpty() ? title : defaultTitle(),
+                       Utility::safeRichText(msg),
                        QMessageBox::NoButton, s_defaultParent);
         mb.setObjectName(u"messagebox"_qs);
         mb.setStandardButtons(QMessageBox::StandardButton(int(buttons)));
@@ -130,7 +131,7 @@ QCoro::Task<std::optional<QString>> DesktopUIHelpers::getInputString(QString tex
     dlg.setWindowTitle(!title.isEmpty() ? title : defaultTitle());
     dlg.setWindowModality(Qt::ApplicationModal);
     dlg.setInputMode(QInputDialog::TextInput);
-    dlg.setLabelText(text);
+    dlg.setLabelText(Utility::safeRichText(text));
     dlg.setTextValue(initialValue);
     if (isPassword)
         dlg.setTextEchoMode(QLineEdit::Password);
@@ -153,7 +154,7 @@ QCoro::Task<std::optional<double>> DesktopUIHelpers::getInputDouble(QString text
     dlg.setWindowTitle(!title.isEmpty() ? title : defaultTitle());
     dlg.setWindowModality(Qt::ApplicationModal);
     dlg.setInputMode(QInputDialog::DoubleInput);
-    dlg.setLabelText(text);
+    dlg.setLabelText(Utility::safeRichText(text));
     dlg.setDoubleValue(initialValue);
     dlg.setDoubleMinimum(minValue);
     dlg.setDoubleMaximum(maxValue);
@@ -185,7 +186,7 @@ QCoro::Task<std::optional<int>> DesktopUIHelpers::getInputInteger(QString text,
     dlg.setWindowTitle(!title.isEmpty() ? title : defaultTitle());
     dlg.setWindowModality(Qt::ApplicationModal);
     dlg.setInputMode(QInputDialog::IntInput);
-    dlg.setLabelText(text);
+    dlg.setLabelText(Utility::safeRichText(text));
     dlg.setIntValue(initialValue);
     dlg.setIntMinimum(minValue);
     dlg.setIntMaximum(maxValue);

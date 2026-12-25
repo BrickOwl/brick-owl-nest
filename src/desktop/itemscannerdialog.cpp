@@ -21,6 +21,7 @@
 #include "scanner/core.h"
 #include "scanner/capture.h"
 #include "scanner/camerapreviewwidget.h"
+#include "utility/utility.h"
 #include "itemscannerdialog.h"
 
 using namespace std::chrono_literals;
@@ -296,7 +297,7 @@ void ItemScannerDialog::updateStatusText()
         m_status->setText(u"<b>" + tr("No matching item found - try again.") + u"</b>");
         break;
     case Scanner::Capture::State::Error:
-        m_status->setText(u"<b>"_qs + tr("An error occurred:") + u"</b><br>" + m_capture->lastError());
+        m_status->setText(u"<b>"_qs + tr("An error occurred:") + u"</b><br>" + Utility::safeRichText(m_capture->lastError()));
         break;
     default:
         break;

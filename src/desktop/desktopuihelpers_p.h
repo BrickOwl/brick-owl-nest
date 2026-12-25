@@ -15,6 +15,7 @@
 #include <QCoro/QCoroSignal>
 
 #include "common/uihelpers.h"
+#include "utility/utility.h"
 
 
 struct ForceableProgressDialog : public QProgressDialog {
@@ -42,7 +43,7 @@ public:
         setPalette(m_palette);
         auto *layout = new QHBoxLayout(this);
         layout->setContentsMargins(20, 10, 20, 10);
-        auto *label = new QLabel(u"<b>" + message + u"</b>");
+        auto *label = new QLabel(Utility::safeRichText(u"<b>" + message + u"</b>"));
         label->setTextFormat(Qt::AutoText);
         label->setAlignment(Qt::AlignCenter);
         layout->addWidget(label, 1);
@@ -136,7 +137,7 @@ public:
     {
         m_pd->setWindowModality(Qt::ApplicationModal);
         m_pd->setWindowTitle(title);
-        m_pd->setLabelText(message);
+        m_pd->setLabelText(Utility::safeRichText(message));
         m_pd->setAutoReset(false);
         m_pd->setAutoClose(false);
         m_pd->setMinimumWidth(m_pd->fontMetrics().averageCharWidth() * 60);
@@ -179,7 +180,7 @@ public:
     void finished(bool success, const QString &message) override
     {
         if (!message.isEmpty()) {
-            m_pd->setLabelText(message);
+            m_pd->setLabelText(Utility::safeRichText(message));
             m_pd->setCancelButtonText(QDialogButtonBox::tr("Ok"));
             m_finishedSuccessfully = success;
             ForceableProgressDialog::publicForceShow(m_pd);

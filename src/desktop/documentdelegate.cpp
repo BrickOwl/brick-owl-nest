@@ -880,6 +880,7 @@ bool DocumentDelegate::helpEvent(QHelpEvent *event, QAbstractItemView *view,
 
         bool isElided = m_elided.contains(quint64(idx.row()) << 32 | quint64(idx.column()));
         if (!tip.isEmpty() && ((tip != text) || isElided)) {
+            tip = Utility::safeRichText(tip); // e.g. the notes can come from anywhere
             if (!QToolTip::isVisible() || (QToolTip::text() != tip))
                 QToolTip::showText(event->globalPos(), tip, view, option.rect);
         } else {

@@ -1351,7 +1351,7 @@ QVariant Orders::data(const QModelIndex &index, int role) const
 
         if (!order->address().isEmpty())
             tt = tt + u"\n\n" + order->address();
-        return tt;
+        return Utility::safeRichText(tt);
     } else if (role == OrderPointerRole) {
         return QVariant::fromValue(order);
     } else if (role == OrderSortRole) {

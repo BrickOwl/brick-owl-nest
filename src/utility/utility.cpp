@@ -6,6 +6,7 @@
 
 #include <QtCore/QDir>
 #include <QtCore/QUrl>
+#include <QtCore/QRegularExpression>
 #include <QtCore/QStringBuilder>
 #include <QtGui/QColor>
 #include <QtGui/QPalette>
@@ -284,6 +285,40 @@ QImage Utility::stripeImage(int h, const QColor &stripeColor, const QColor &base
     imgp.drawPolygon(QPolygon() << QPoint(2 * h, h) << QPoint(2 * h, 2 * h) << QPoint(h, 2 * h));
     imgp.end();
     return img;
+}
+
+QString Utility::safeRichText(const QString &str)
+{
+    if (!str.contains(u'<'))
+        return str;
+
+    // tags with attributes are only allowed in the exact form that we use ourselves
+    static const QRegularExpression allowed(
+        uR"(</?(?:b|i|u|p|tt|ul|li|h3)>|<br ?/?>|</(?:a|span)>)"
+        uR"(|<a href=(["'])https://[^"'<>]*\1>|<span style="background-color: #[0-9a-f]{6}">)"_qs);
+
+    QString result;
+    result.reserve(str.size() + 32);
+    for (qsizetype pos = 0; pos < str.size(); ) {
+        const QChar c = str.at(pos);
+        if (c == u'<') {
+            const auto m = allowed.match(str, pos, QRegularExpression::NormalMatch,
+                                         QRegularExpression::AnchorAtOffsetMatchOption);
+            if (m.hasMatch()) {
+                result.append(m.capturedView());
+                pos = m.capturedEnd();
+                continue;
+            }
+            result.append(u"&lt;");
+        } else if (c == u'\n') {
+            result.append(u"<br>");
+        } else {
+            result.append(c);
+        }
+        ++pos;
+    }
+    // make sure that Qt recognizes this as rich text, even if there is no tag left
+    return u"<qt>" + result + u"</qt>";
 }
 
 QString Utility::urlQueryEscape(const QString &str)

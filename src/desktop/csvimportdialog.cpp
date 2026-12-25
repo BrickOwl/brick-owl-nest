@@ -22,6 +22,7 @@
 #include <QLocale>
 
 #include "utility/csvtokenizer.h"
+#include "utility/utility.h"
 #include "csvimportdialog.h"
 
 using namespace Qt::StringLiterals;
@@ -75,7 +76,8 @@ QVariant CsvPreviewModel::data(const QModelIndex &index, int role) const
     if (!index.isValid() || (role != Qt::DisplayRole && role != Qt::ToolTipRole))
         return { };
     const QStringList &row = m_rows.at(index.row());
-    return (index.column() < row.size()) ? row.at(index.column()) : QString();
+    const QString s = (index.column() < row.size()) ? row.at(index.column()) : QString();
+    return (role == Qt::ToolTipRole) ? Utility::safeRichText(s) : s;
 }
 
 QVariant CsvPreviewModel::headerData(int section, Qt::Orientation orientation, int role) const

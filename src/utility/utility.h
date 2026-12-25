@@ -59,6 +59,11 @@ QString localForInternationalCurrencySymbol(const QString &international_symbol)
 
 QString urlQueryEscape(const QString &str);
 
+// For showing text that can contain parts from the outside (files, buyers, servers, ...) in a
+// widget that supports rich text: only simple formatting is kept, all other tags (e.g. images,
+// which could be loaded from another computer) are shown as plain text.
+QString safeRichText(const QString &str);
+
 inline QString urlQueryEscape(const char *str)  { return urlQueryEscape(QString::fromLatin1(str)); }
 inline QString urlQueryEscape(const QByteArray &str)   { return urlQueryEscape(QString::fromLatin1(str)); }
 
